@@ -277,7 +277,12 @@ def _log_unit(value: Any) -> str:
 
 
 def _row_unit(chart: dict[str, Any], row: dict[str, Any], pl: bool) -> str:
-    return _log_unit(row['value']) if pl and chart['unit'] == 'wystąpień' else chart['unit']
+    unit = chart['unit']
+    if pl and unit == 'wystąpień':
+        return _log_unit(row['value'])
+    if unit == 'occurrences' and row['value'] == 1:
+        return 'occurrence'
+    return unit
 
 
 def _chart_note(chart: dict[str, Any], model: dict[str, Any]) -> str:
