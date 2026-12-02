@@ -261,6 +261,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEntry, device) -> bool:
+    """Let HA remove a retired schedule device when its administrator requests it."""
+    native = hass.data.get(DOMAIN, {}).get("email_native")
+    if native is None or native.entry is not entry:
+        return False
+    return await native.async_allow_device_removal(device)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry,

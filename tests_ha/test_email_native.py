@@ -1,13 +1,17 @@
 """Native Email platforms/registry/issues/calendar and user-context button."""
 from datetime import datetime, timedelta, timezone
 import hashlib
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from homeassistant.components.config import device_registry as ws_device_registry
+from homeassistant.setup import async_setup_component
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, device_registry as dr, issue_registry as ir
 
+from custom_components.ha_tools_email import async_remove_config_entry_device
 from custom_components.ha_tools_email.const import DOMAIN
 from tests_ha.test_ha_runtime import _setup
 
@@ -56,6 +60,50 @@ async def test_native_no_schedules_preserves_exact_native_inventory(hass, hass_s
     assert len(entries) == 8
     assert not records(hass, entry)
     assert hass.data[DOMAIN]['email_native'].data == {}
+
+
+async def test_manual_removal_only_for_retired_schedule_devices(hass, hass_storage, hass_ws_client, hass_admin_user):
+    entry, storage = await _setup(hass, stored={'schedules': [schedule()]}, hass_storage=hass_storage)
+    coordinator = hass.data[DOMAIN]['email_native']
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    key = hashlib.sha256(b'stable-schedule').hexdigest()
+    uid = f'{entry.entry_id}_email_{key}_result'
+    entity_id = entities.async_get_entity_id('sensor', DOMAIN, uid)
+    device = devices.async_get(entities.async_get(entity_id).device_id)
+    assert await async_setup_component(hass, 'config', {})
+    token = await hass.auth.async_create_refresh_token(hass_admin_user, client_id='http://localhost/')
+    client = await hass_ws_client(hass, hass.auth.async_create_access_token(token))
+    if hasattr(ws_device_registry, 'websocket_remove_device'):
+        command = {'type': 'config/device_registry/remove', 'device_id': device.id}
+    else:
+        command = {'type': 'config/device_registry/remove_config_entry', 'device_id': device.id,
+                   'config_entry_id': entry.entry_id}
+    await client.send_json_auto_id(command)
+    assert not (await client.receive_json())['success']
+    other = SimpleNamespace(identifiers={('different_domain', f'{entry.entry_id}_email_{key}')}, connections=set())
+    assert not await async_remove_config_entry_device(hass, entry, other)
+    await storage.async_upsert_schedule(schedule(enabled=False))
+    assert not await async_remove_config_entry_device(hass, entry, device)
+    with patch.object(storage, '_async_tariff_data_locked', return_value={'schedules': [None]}):
+        assert not await async_remove_config_entry_device(hass, entry, device)
+    await storage.async_delete_schedule('stable-schedule')
+    await coordinator.async_refresh()
+    # A concurrent re-add to the Store must be protected even before its next coordinator refresh.
+    await storage.async_upsert_schedule(schedule())
+    assert not await async_remove_config_entry_device(hass, entry, device)
+    await storage.async_delete_schedule('stable-schedule')
+    await client.send_json_auto_id(command)
+    removal = await client.receive_json()
+    assert removal['success'], removal.get('error')
+    await hass.async_block_till_done()
+    assert entities.async_get_entity_id('sensor', DOMAIN, uid) is None
+    await storage.async_upsert_schedule(schedule())
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert entities.async_get_entity_id('sensor', DOMAIN, uid) == entity_id
+    assert hass.states.get(entity_id).state != 'unavailable'
+    assert not await async_remove_config_entry_device(hass, entry, device)
 
 
 async def test_native_metadata_registry_personalization_reload_events_and_repairs(hass, hass_storage, freezer):
