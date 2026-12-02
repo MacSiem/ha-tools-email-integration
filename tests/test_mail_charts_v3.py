@@ -299,6 +299,13 @@ if __name__ == '__main__':
 
 
 class PolishLogInflectionTest(unittest.TestCase):
+    def test_english_occurrence_in_html_and_plain(self):
+        for count, unit in [(0, 'occurrences'), (1, 'occurrence'), (2, 'occurrences')]:
+            model = m.build_log_chart_model({'level_counts': {'ERROR': count},
+                'logger_counts': {'fixture': count}}, language='en')
+            for rendered in (m.render_charts_html(model), m.render_charts_plain(model)):
+                self.assertRegex(rendered, rf'\b{count} {unit}\b')
+
     def test_occurrences_in_html_and_plain(self):
         cases = {0: 'wystąpień', 1: 'wystąpienie', 2: 'wystąpienia',
                  4: 'wystąpienia', 5: 'wystąpień', 12: 'wystąpień',

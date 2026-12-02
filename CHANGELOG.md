@@ -2,6 +2,7 @@
 
 ## 2.4.10 (2026-12-02)
 
+- English log report charts now label a single event as “1 occurrence” in HTML and plain text.
 - Administrators can remove unused schedule devices from Home Assistant after deleting the associated schedule. Active and disabled schedules keep their devices.
 
 ## 2.4.9 (2026-11-24)
