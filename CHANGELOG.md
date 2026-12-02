@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.10 (2026-12-02)
+
+- Administrators can remove unused schedule devices from Home Assistant after deleting the associated schedule. Active and disabled schedules keep their devices.
+
 ## 2.4.9 (2026-11-24)
 
 - Show missing Energy readings and configuration facts in reports without creating Repairs; remove the integration’s retired Energy Repairs on setup. Preserve comparisons over valid common measurements.
