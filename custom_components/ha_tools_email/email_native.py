@@ -1,5 +1,6 @@
 """Owned native Email metadata lifecycle; no SMTP during refresh."""
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -53,6 +54,26 @@ class EmailNativeCoordinator:
         if fresh:
             add([entity for key in sorted(fresh) for entity in factory(key)])
             known.update(fresh)
+
+    async def async_allow_device_removal(self, device):
+        """HA owns registry deletion. Ordinary schedule deletion preserves identities."""
+        if not self.running or len(device.identifiers) != 1 or device.connections:
+            return False
+        domain, identifier = next(iter(device.identifiers))
+        prefix = f'{self.entry.entry_id}_email_'
+        if domain != DOMAIN or not identifier.startswith(prefix):
+            return False
+        key = identifier[len(prefix):]
+        if not re.fullmatch(r'[0-9a-f]{64}', key):
+            return False
+        if not await self.storage.async_schedule_device_is_retired(key):
+            return False
+        if not self.running:
+            return False
+        # Re-adding this schedule after explicit device removal must rebuild its entities.
+        for _, _, known in self._platforms:
+            known.discard(key)
+        return True
 
     def async_add_listener(self, listener):
         self._listeners.add(listener)

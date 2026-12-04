@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -26,7 +27,7 @@ from .tariff import TariffValidationError, validate_tariff_profile
 from .tariff_history import prepare_tariff_book_edit, validate_tariff_book
 from .tariff_profile_service import prepare_profile_edit, project_profile_state
 from .scheduler import normalize_schedule_calendar
-from .report_status import project_report_status
+from .report_status import MAX_STATUS_SCHEDULES, project_report_status
 from .native_report_projection import project_native_reports
 from .history import HISTORY_SCHEMA, HISTORY_LIMIT, HISTORY_DAYS, clean_attempt, retained_attempts
 
@@ -573,6 +574,21 @@ class EmailStorage:
             data = await self._async_tariff_data_locked()
             # Cold ZoneInfo lookup reads tzdata; keep validation off HA's loop.
             return await asyncio.to_thread(self._clean_schedule_list, deepcopy(data.get("schedules", [])))
+
+    async def async_schedule_device_is_retired(self, key: str) -> bool:
+        """Check raw stored identities, including legacy and unrenderable schedules."""
+        async with self._lock:
+            data = await self._async_tariff_data_locked()
+            rows = data.get("schedules", [])
+            if not isinstance(rows, list) or len(rows) > MAX_STATUS_SCHEDULES:
+                return False
+            for row in rows:
+                if not isinstance(row, dict):
+                    return False
+                stored_id = self._stored_schedule_id(row)
+                if hashlib.sha256(stored_id.encode()).hexdigest() == key:
+                    return False
+            return True
 
     async def async_get_schedule(self, schedule_id: str) -> dict[str, Any] | None:
         """Return a schedule by id."""
