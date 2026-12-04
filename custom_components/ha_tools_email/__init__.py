@@ -441,6 +441,26 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             vol.Optional('targets'):[cv.string],
             vol.Optional('date'):cv.string}),supports_response=SupportsResponse.OPTIONAL)
 
+    async def handle_send_log_digest(call: ServiceCall) -> ServiceResponse:
+        """Same log-digest path as the admin websocket send_now and Send now button."""
+        from .scheduler import async_send_now
+        recipients = [item.strip() for item in call.data.get('to', '').split(',') if item.strip()]
+        result = await async_send_now(hass, kind='log_digest',
+            cadence=call.data.get('cadence', 'daily'), recipients=recipients,
+            **({'period_mode': call.data['period_mode']} if 'period_mode' in call.data else {}),
+            **({'max_entries': call.data['max_entries']} if 'max_entries' in call.data else {}))
+        from datetime import datetime, timezone
+        return {'at': datetime.now(timezone.utc).isoformat(),
+                'result': result['status'], 'channel': 'email',
+                'attempt_id': result['attempt_id']}
+
+    _register_admin_response_service(hass, DOMAIN, 'send_log_digest', handle_send_log_digest,
+        schema=vol.Schema({vol.Optional('cadence', default='daily'): vol.In(['daily', 'weekly', 'monthly']),
+            vol.Optional('to'): cv.string,
+            vol.Optional('period_mode'): vol.In(['rolling', 'calendar']),
+            vol.Optional('max_entries'): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000))}),
+        supports_response=SupportsResponse.OPTIONAL)
+
     # Register services
     async_register_admin_service(
         hass, DOMAIN, "send", handle_send,
@@ -484,7 +504,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     _LOGGER.info(
         "HA Tools Email loaded — services: send, test, save_config, "
-        "get_config, list_secrets"
+        "get_config, list_secrets, send_energy_report, send_log_digest"
     )
     bucket[DATA_SERVICES_REGISTERED] = True
 

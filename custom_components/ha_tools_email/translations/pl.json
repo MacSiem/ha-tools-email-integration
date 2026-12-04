@@ -110,7 +110,9 @@
       },
       "energy_next_cheap": {
         "name": "Następna tania strefa",
-        "state": {"none_in_tariff": "Brak w taryfie"}
+        "state": {
+          "none_in_tariff": "Brak w taryfie"
+        }
       },
       "energy_today": {
         "name": "Import energii dziś"
@@ -184,6 +186,74 @@
     }
   },
   "services": {
+    "send": {
+      "name": "Wyślij e-mail",
+      "description": "Wyślij e-mail przez wbudowane połączenie SMTP; integracja notify Home Assistant nie jest potrzebna. Wywołanie interaktywne wymaga administratora.",
+      "fields": {
+        "to": {
+          "name": "Odbiorcy",
+          "description": "Adresy e-mail oddzielone przecinkami. Opcjonalne: bez nich wiadomość trafia do domyślnego odbiorcy z ustawień SMTP. Wywołanie kończy się błędem, gdy nie ma żadnego z nich."
+        },
+        "subject": {
+          "name": "Temat",
+          "description": "Temat wiadomości."
+        },
+        "body": {
+          "name": "Treść",
+          "description": "Treść wiadomości jako zwykły tekst."
+        },
+        "html": {
+          "name": "Treść HTML",
+          "description": "Opcjonalna treść HTML. Programy pocztowe obsługujące HTML pokazują ją zamiast zwykłego tekstu."
+        }
+      }
+    },
+    "test": {
+      "name": "Testuj połączenie SMTP",
+      "description": "Wyślij wiadomość testową do domyślnego odbiorcy (lub nadawcy), aby sprawdzić ustawienia SMTP. Wywołanie interaktywne wymaga administratora."
+    },
+    "save_config": {
+      "name": "Zapisz konfigurację SMTP",
+      "description": "Zapisz ustawienia SMTP bez hasła (tylko administrator). Hasło podaje się w oknie Konfiguruj integracji, nie w danych akcji.",
+      "fields": {
+        "server": {
+          "name": "Serwer SMTP",
+          "description": "Nazwa hosta serwera SMTP."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port serwera SMTP."
+        },
+        "username": {
+          "name": "Nazwa użytkownika",
+          "description": "Login do serwera SMTP."
+        },
+        "password_secret": {
+          "name": "Sekret z hasłem",
+          "description": "Nazwa klucza w secrets.yaml, który przechowuje hasło SMTP. Samo hasło nie jest przyjmowane w danych akcji, bo Home Assistant zapisuje je w bazie danych; ustaw hasło w Ustawienia → Urządzenia i usługi → HA Tools Email → Konfiguruj. Bez tego pola obecne hasło zostaje zachowane."
+        },
+        "sender": {
+          "name": "Nadawca",
+          "description": "Adres e-mail nadawcy (pole Od)."
+        },
+        "encryption": {
+          "name": "Szyfrowanie",
+          "description": "Zabezpieczenie połączenia: starttls, ssl lub none."
+        },
+        "default_recipient": {
+          "name": "Domyślny odbiorca",
+          "description": "Odbiorca używany, gdy akcja wysyłki lub harmonogram nie ma odbiorców."
+        }
+      }
+    },
+    "get_config": {
+      "name": "Pobierz konfigurację SMTP",
+      "description": "Zwróć ustawienia SMTP bez danych poufnych (tylko administrator). Nie zwraca danych hasła ani nazw kluczy sekretów."
+    },
+    "list_secrets": {
+      "name": "Lista sekretów",
+      "description": "Zwróć nazwy kluczy dostępnych w secrets.yaml bez ich wartości (tylko administrator)."
+    },
     "send_energy_report": {
       "name": "Wyślij raport energii",
       "description": "Wyślij raport za zakończony okres kalendarzowy. Odpowiedź zawiera at, result, channel i attempt_id. Akceptacja nie potwierdza dostarczenia; nieustalonego wyniku nie ponawiamy automatycznie.",
@@ -199,6 +269,28 @@
         "targets": {
           "name": "Kanały",
           "description": "Lista persistent_notification, notify.mobile_app_name lub email. Domyślnie persistent_notification. Email korzysta z odbiorców zapisanych w ustawieniach SMTP."
+        }
+      }
+    },
+    "send_log_digest": {
+      "name": "Wyślij podsumowanie logów",
+      "description": "Wyślij teraz e-mailem podsumowanie logów Home Assistant (tylko administrator). Odpowiedź zawiera at, result, channel i attempt_id. Przyjęcie przez serwer SMTP nie potwierdza dostarczenia; nieustalonego wyniku nie ponawiamy automatycznie.",
+      "fields": {
+        "cadence": {
+          "name": "Okres",
+          "description": "Dzienny (daily), tygodniowy (weekly) albo miesięczny (monthly). Domyślnie daily."
+        },
+        "to": {
+          "name": "Odbiorcy",
+          "description": "Adresy e-mail oddzielone przecinkami. Opcjonalne: bez nich używany jest domyślny odbiorca z ustawień SMTP."
+        },
+        "period_mode": {
+          "name": "Tryb okresu",
+          "description": "Opcjonalny. rolling obejmuje ostatnie 24 godziny, 7 dni lub 30 dni; calendar obejmuje poprzedni pełny dzień, tydzień ISO lub miesiąc. Bez tego pola podsumowanie obejmuje wpisy od poprzedniego podsumowania wysłanego na żądanie dla tego samego okresu (ta akcja lub przycisk Wyślij teraz w harmonogramie); nie wpływa to na podsumowania wysyłane według harmonogramu."
+        },
+        "max_entries": {
+          "name": "Maksymalna liczba wpisów",
+          "description": "Opcjonalny limit wpisów logu w podsumowaniu, od 1 do 1000."
         }
       }
     }

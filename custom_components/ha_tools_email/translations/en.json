@@ -110,7 +110,9 @@
       },
       "energy_next_cheap": {
         "name": "Next cheap period",
-        "state": {"none_in_tariff": "None in tariff"}
+        "state": {
+          "none_in_tariff": "None in tariff"
+        }
       },
       "energy_today": {
         "name": "Grid energy imported today"
@@ -184,6 +186,74 @@
     }
   },
   "services": {
+    "send": {
+      "name": "Send email",
+      "description": "Send an email through the built-in SMTP connection; no Home Assistant notify integration is required. Administrator only for interactive calls.",
+      "fields": {
+        "to": {
+          "name": "Recipients",
+          "description": "Comma-separated email addresses. Optional: when omitted, the email goes to the default recipient saved in the SMTP configuration. The call fails if neither is set."
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Email subject line."
+        },
+        "body": {
+          "name": "Body",
+          "description": "Plain-text email body."
+        },
+        "html": {
+          "name": "HTML body",
+          "description": "Optional HTML body. Email clients that support HTML show it instead of the plain-text body."
+        }
+      }
+    },
+    "test": {
+      "name": "Test SMTP connection",
+      "description": "Send a test email to the default recipient (or the sender) to verify the SMTP settings. Administrator only for interactive calls."
+    },
+    "save_config": {
+      "name": "Save SMTP configuration",
+      "description": "Save non-secret SMTP settings (administrator only). The password is entered in the integration's Configure dialog, not as action data.",
+      "fields": {
+        "server": {
+          "name": "SMTP server",
+          "description": "SMTP server host name."
+        },
+        "port": {
+          "name": "Port",
+          "description": "SMTP server port."
+        },
+        "username": {
+          "name": "Username",
+          "description": "SMTP login user name."
+        },
+        "password_secret": {
+          "name": "Password secret",
+          "description": "Name of a secrets.yaml key that holds the SMTP password. Passwords themselves are not accepted as action data because Home Assistant records action data in its database; set the password in Settings → Devices & services → HA Tools Email → Configure. When omitted, the current password is kept."
+        },
+        "sender": {
+          "name": "Sender",
+          "description": "Sender email address (From field)."
+        },
+        "encryption": {
+          "name": "Encryption",
+          "description": "Connection security: starttls, ssl or none."
+        },
+        "default_recipient": {
+          "name": "Default recipient",
+          "description": "Recipient used when a send action or schedule has no recipients."
+        }
+      }
+    },
+    "get_config": {
+      "name": "Get SMTP configuration",
+      "description": "Return the non-secret SMTP state (administrator only). No password data or secret key names are returned."
+    },
+    "list_secrets": {
+      "name": "List secrets",
+      "description": "Return the key names available in secrets.yaml without their values (administrator only)."
+    },
     "send_energy_report": {
       "name": "Send energy report",
       "description": "Send one completed calendar energy report. The response contains at, result, channel and attempt_id. Acceptance is not proof of delivery; unknown outcomes are never replayed automatically.",
@@ -199,6 +269,28 @@
         "targets": {
           "name": "Channels",
           "description": "List of persistent_notification, notify.mobile_app_name or email. The default is persistent_notification. Email uses the configured SMTP recipients."
+        }
+      }
+    },
+    "send_log_digest": {
+      "name": "Send log digest",
+      "description": "Send the Home Assistant log digest by email now (administrator only). The response contains at, result, channel and attempt_id. Acceptance by the SMTP server is not proof of delivery; an unknown result is never replayed automatically.",
+      "fields": {
+        "cadence": {
+          "name": "Period",
+          "description": "Daily, weekly or monthly. The default is daily."
+        },
+        "to": {
+          "name": "Recipients",
+          "description": "Comma-separated email addresses. Optional: when omitted, the default recipient from the SMTP configuration is used."
+        },
+        "period_mode": {
+          "name": "Period mode",
+          "description": "Optional. rolling covers the last 24 hours, 7 days or 30 days; calendar covers the previous completed day, ISO week or month. When omitted, the digest covers log entries since the previous on-demand digest of the same period (this action or a schedule's Send now button); scheduled digests are not affected."
+        },
+        "max_entries": {
+          "name": "Maximum entries",
+          "description": "Optional limit of log entries in the digest, 1 to 1000."
         }
       }
     }

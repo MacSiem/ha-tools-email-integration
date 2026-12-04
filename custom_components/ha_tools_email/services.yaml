@@ -1,53 +1,36 @@
+# Names, descriptions and field labels live in translations/<language>.json.
 send:
-  name: Send email
-  description: Send an email via built-in SMTP (no HA notify integration required)
   fields:
     to:
-      name: Recipients
-      description: Comma-separated email addresses. Optional — when omitted, the email is sent to the default recipient saved in the SMTP configuration. The call fails if neither is set.
       required: false
       example: "user@example.com, other@example.com"
       selector:
         text:
     subject:
-      name: Subject
-      description: Email subject line
       required: true
       example: "HA Tools Report"
       selector:
         text:
     body:
-      name: Body
-      description: Email body (plain text)
       required: true
       selector:
         text:
           multiline: true
     html:
-      name: HTML Body
-      description: Optional HTML body (overrides plain text body in email clients that support HTML)
       selector:
         text:
           multiline: true
 
 test:
-  name: Test SMTP connection
-  description: Send a test email to verify SMTP settings
 
 save_config:
-  name: Save SMTP configuration
-  description: Save non-secret SMTP settings to Home Assistant Store (admin only). The password is set in the integration options.
   fields:
     server:
-      name: SMTP Server
-      description: SMTP server hostname
       required: true
       example: "smtp.gmail.com"
       selector:
         text:
     port:
-      name: Port
-      description: SMTP server port
       required: true
       example: 587
       selector:
@@ -55,26 +38,19 @@ save_config:
           min: 1
           max: 65535
     username:
-      name: Username
-      description: SMTP login username
       required: true
       selector:
         text:
     password_secret:
-      name: Password secret
-      description: Name of a secrets.yaml key that holds the SMTP password. Passwords themselves are not accepted as action data (Home Assistant records action data in its database); set the password in Settings → Devices & services → HA Tools Email → Configure. When omitted, the current password is kept.
       required: false
+      example: "smtp_app_password"
       selector:
         text:
     sender:
-      name: Sender
-      description: Sender email address (From field)
       required: true
       selector:
         text:
     encryption:
-      name: Encryption
-      description: "Encryption type: starttls, ssl, or none"
       required: true
       default: "starttls"
       selector:
@@ -84,27 +60,16 @@ save_config:
             - "ssl"
             - "none"
     default_recipient:
-      name: Default Recipient
-      description: Default recipient email (used when no 'to' specified in send)
       selector:
         text:
 
 get_config:
-  name: Get SMTP configuration
-  description: Returns non-secret SMTP state (admin only; no password data or secret-key names)
 
 list_secrets:
-  name: List secrets
-  description: Returns available secrets.yaml keys without secret values (admin only)
-
 
 send_energy_report:
-  name: Send energy report
-  description: Send one completed calendar report through the selected channels. Acceptance is not proof of delivery. An unknown result is never replayed automatically.
   fields:
     cadence:
-      name: Period
-      description: Send a daily, weekly or monthly calendar report.
       default: daily
       selector:
         select:
@@ -113,14 +78,39 @@ send_energy_report:
             - weekly
             - monthly
     date:
-      name: Date in the report period
-      description: Optional YYYY-MM-DD in the Home Assistant time zone. The whole selected day, week or month must be complete. When omitted, the previous completed period is selected.
       example: '2026-10-17'
       selector:
         date:
     targets:
-      name: Channels
-      description: List of persistent_notification, notify.mobile_app_name or email. The default is persistent_notification. Email uses the configured SMTP recipients.
       example: '["persistent_notification"]'
       selector:
         object:
+
+send_log_digest:
+  fields:
+    cadence:
+      default: daily
+      selector:
+        select:
+          options:
+            - daily
+            - weekly
+            - monthly
+    to:
+      required: false
+      example: "user@example.com, other@example.com"
+      selector:
+        text:
+    period_mode:
+      selector:
+        select:
+          options:
+            - rolling
+            - calendar
+    max_entries:
+      example: 200
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box

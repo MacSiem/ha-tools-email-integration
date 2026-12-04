@@ -1,9 +1,12 @@
 # Changelog
 
-## 2.4.10 (2026-12-02)
+## 2.4.10 (Unreleased)
 
 - English log report charts now label a single event as “1 occurrence” in HTML and plain text.
 - Administrators can remove unused schedule devices from Home Assistant after deleting the associated schedule. Active and disabled schedules keep their devices.
+- All actions now show their names, descriptions and field labels in English and Polish in Developer tools and the automation editor.
+- New `ha_tools_email.send_log_digest` action (administrator only) sends the Home Assistant log digest by email from an automation or script, with optional period, recipients and entry limit, and can return the attempt result.
+- The README documents every action with its fields and copy-paste automation examples, including `send_energy_report`.
 
 ## 2.4.9 (2026-11-24)
 

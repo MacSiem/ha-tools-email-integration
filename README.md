@@ -46,7 +46,7 @@ For email delivery, open **Settings → Devices & services → HA Tools Email �
 |---|---|
 | Config entry creation (no fields to fill in) | Entering SMTP settings once in **Configure** |
 | Report composition (log digest, energy report) once scheduled | Creating a schedule via the websocket API |
-| Per-period duplicate-fire guard across normal callbacks and restarts | Sending an on-demand report (`send_now` / `send` service) |
+| Per-period duplicate-fire guard across normal callbacks and restarts | Sending an on-demand report (`send_now`, `send_energy_report`, `send_log_digest` or `send`) |
 | `!secret` resolution at send time | Adding secrets to `secrets.yaml` |
 
 ## Entities
@@ -110,6 +110,11 @@ The recorded Polish Gmail capture below retains its original renderer and scope;
 
 ## Services
 
+All actions are in the `ha_tools_email` domain. Interactive calls from a
+logged-in user require an administrator; automations and scripts without a user
+context continue to work. Names, descriptions and field labels appear in English
+or Polish in **Developer tools → Actions**, following the Home Assistant language.
+
 | Service | Purpose |
 |---|---|
 | `ha_tools_email.send` | Send an email to one or many recipients with plain text and optional HTML. |
@@ -117,6 +122,54 @@ The recorded Polish Gmail capture below retains its original renderer and scope;
 | `ha_tools_email.save_config` | Admin-only: persist non-secret SMTP settings. Passwords are not accepted as action data; use **Configure** or `password_secret`. |
 | `ha_tools_email.get_config` | Admin-only: return non-secret SMTP state. Password data and secret-key names are never included. |
 | `ha_tools_email.list_secrets` | Admin-only: return available `secrets.yaml` key names only — secret values are never returned. |
+| `ha_tools_email.send_energy_report` | Admin-only: send one completed calendar energy report to an HA notification, a `notify` service or email. Optionally returns the attempt. |
+| `ha_tools_email.send_log_digest` | Admin-only: send the Home Assistant log digest by email now. Optionally returns the attempt. |
+
+A response (`response_variable`) is returned by `get_config`, `list_secrets`
+(always) and by `send_energy_report` and `send_log_digest` (when requested).
+`result` is `accepted_by_smtp` or `accepted_by_notify`: the mail server or
+Home Assistant accepted the message, which does not confirm delivery. A failed
+or uncertain send raises an error and is never repeated automatically; check
+the attempt history before sending again.
+
+### `ha_tools_email.send`
+
+| Field | Required | Description |
+|---|---|---|
+| `to` | no | Comma-separated addresses. When omitted, the default recipient from the SMTP settings is used; the call fails if neither is set. |
+| `subject` | yes | Subject line. |
+| `body` | yes | Plain-text body. |
+| `html` | no | HTML body shown by clients that support HTML. |
+
+```yaml
+service: ha_tools_email.send
+data:
+  to: "user@example.com"
+  subject: "HA Tools report"
+  body: "Plain-text body."
+  html: "<h2>Optional HTML body</h2>"
+```
+
+### `ha_tools_email.test`
+
+No fields. Sends a test message to the default recipient, or to the sender when
+no default recipient is saved.
+
+```yaml
+service: ha_tools_email.test
+```
+
+### `ha_tools_email.save_config`
+
+| Field | Required | Description |
+|---|---|---|
+| `server` | yes | SMTP host name. |
+| `port` | yes | 1–65535. |
+| `username` | yes | SMTP login. |
+| `password_secret` | no | Name of a `secrets.yaml` key holding the password. When omitted, the current password is kept. A `password` field is rejected. |
+| `sender` | yes | From address. |
+| `encryption` | yes | `starttls`, `ssl` or `none`. |
+| `default_recipient` | no | Used when a send or schedule has no recipients. |
 
 ```yaml
 service: ha_tools_email.save_config
@@ -130,16 +183,48 @@ data:
   default_recipient: recipient@example.com
 ```
 
+### `ha_tools_email.get_config` and `ha_tools_email.list_secrets`
+
+No fields; both always return a response. `get_config` returns `server`,
+`port`, `username`, `sender`, `encryption`, `default_recipient`, `uses_secret`
+and `configured`. `list_secrets` returns `secrets`, a list of key names.
+
 ```yaml
-service: ha_tools_email.send
-data:
-  to: "user@example.com"
-  subject: "HA Tools report"
-  body: "Plain-text body."
-  html: "<h2>Optional HTML body</h2>"
+action:
+  - service: ha_tools_email.get_config
+    response_variable: smtp
+  - service: persistent_notification.create
+    data:
+      message: "SMTP configured: {{ smtp.configured }}"
 ```
 
-## Automation example
+### `ha_tools_email.send_energy_report`
+
+| Field | Required | Description |
+|---|---|---|
+| `cadence` | no | `daily` (default), `weekly` or `monthly`. |
+| `date` | no | `YYYY-MM-DD` inside the wanted period, in the Home Assistant time zone. The whole day, week or month must be complete. When omitted, the previous completed period is sent. |
+| `targets` | no | List of `persistent_notification` (default), `notify.<service>` (for example `notify.mobile_app_phone`) and `email`. Email goes to the default recipient from the SMTP settings. Each target is tried once, in order; a failure stops the remaining targets. |
+
+The response contains `at`, `result`, `channel` and `attempt_id` of the last
+target.
+
+### `ha_tools_email.send_log_digest`
+
+| Field | Required | Description |
+|---|---|---|
+| `cadence` | no | `daily` (default), `weekly` or `monthly`. |
+| `to` | no | Comma-separated addresses. When omitted, the default recipient from the SMTP settings is used. |
+| `period_mode` | no | `rolling`: the last 24 hours, 7 days or 30 days. `calendar`: the previous completed day, ISO week or month in the Home Assistant time zone. When omitted, the digest covers log entries since the previous on-demand digest of the same cadence (this action, a log schedule's **Send now** button or the websocket `send_now`). Scheduled digests always use their own calendar period and are not affected. |
+| `max_entries` | no | 1–1000 log entries in the digest. |
+
+The response contains `at`, `result`, `channel` (`email`) and `attempt_id`.
+The digest is composed by the same code as scheduled log digests and requires
+SMTP settings.
+
+## Automation examples
+
+Email when a sensor goes offline:
 
 ```yaml
 alias: Email me when the freezer sensor goes offline
@@ -155,6 +240,47 @@ action:
       body: >
         sensor.freezer_temperature has been unavailable for 15 minutes.
         Check the device and the SMTP settings in Settings → Devices & services → HA Tools Email → Configure.
+```
+
+Send last week's energy report every Monday to the phone and by email, and
+keep a note of the attempt:
+
+```yaml
+alias: Weekly energy report
+trigger:
+  - platform: time
+    at: "08:00:00"
+condition:
+  - condition: time
+    weekday: mon
+action:
+  - service: ha_tools_email.send_energy_report
+    data:
+      cadence: weekly
+      targets:
+        - notify.mobile_app_phone
+        - email
+    response_variable: report
+  - service: persistent_notification.create
+    data:
+      title: Energy report
+      message: "{{ report.result }} via {{ report.channel }} at {{ report.at }}"
+```
+
+Email the previous day's Home Assistant log digest every morning:
+
+```yaml
+alias: Daily log digest
+trigger:
+  - platform: time
+    at: "07:30:00"
+action:
+  - service: ha_tools_email.send_log_digest
+    data:
+      cadence: daily
+      period_mode: calendar
+      to: "admin@example.com"
+      max_entries: 200
 ```
 
 The English tariff rows also remain readable in the current narrow Gmail layout, with energy, share, amount and complete rate units separated:
