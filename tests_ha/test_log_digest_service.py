@@ -59,3 +59,20 @@ async def test_send_log_digest_rejects_invalid_fields(hass, hass_storage, data):
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, 'send_log_digest', data, blocking=True)
     send.assert_not_called()
+
+
+@pytest.mark.parametrize('service,data', [
+    ('send_log_digest', {'to': 'not-an-email'}),
+    ('send_log_digest', {'to': 'a@example.com, broken'}),
+    ('send', {'to': 'not-an-email', 'subject': 's', 'body': 'b'}),
+])
+async def test_invalid_recipient_is_a_translated_validation_error(hass, hass_storage, service, data):
+    from homeassistant.exceptions import ServiceValidationError
+    storage, send = await _ready(hass, hass_storage)
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, service, data, blocking=True)
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == 'invalid_recipient'
+    assert err.value.translation_placeholders['address'] in data['to']
+    send.assert_not_called()
+    assert (await storage.async_get_attempt_history())['attempts'] == []

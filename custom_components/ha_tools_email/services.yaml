@@ -55,6 +55,7 @@ save_config:
       default: "starttls"
       selector:
         select:
+          translation_key: encryption
           options:
             - "starttls"
             - "ssl"
@@ -73,6 +74,7 @@ send_energy_report:
       default: daily
       selector:
         select:
+          translation_key: cadence
           options:
             - daily
             - weekly
@@ -92,6 +94,7 @@ send_log_digest:
       default: daily
       selector:
         select:
+          translation_key: cadence
           options:
             - daily
             - weekly
@@ -104,6 +107,7 @@ send_log_digest:
     period_mode:
       selector:
         select:
+          translation_key: period_mode
           options:
             - rolling
             - calendar

@@ -55,6 +55,19 @@
         "ssl": "SSL/TLS (usually port 465)",
         "none": "None (not recommended)"
       }
+    },
+    "cadence": {
+      "options": {
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "monthly": "Monthly"
+      }
+    },
+    "period_mode": {
+      "options": {
+        "rolling": "Rolling: last 24 hours, 7 days or 30 days",
+        "calendar": "Calendar: previous completed day, ISO week or month"
+      }
     }
   },
   "issues": {
@@ -293,6 +306,11 @@
           "description": "Optional limit of log entries in the digest, 1 to 1000."
         }
       }
+    }
+  },
+  "exceptions": {
+    "invalid_recipient": {
+      "message": "Not a valid email address: {address}"
     }
   }
 }

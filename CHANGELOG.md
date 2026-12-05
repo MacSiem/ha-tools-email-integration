@@ -2,6 +2,8 @@
 
 ## 2.4.10 (Unreleased)
 
+- `send` and `send_log_digest` reject a recipient that is not an email address with a clear message in your language, instead of an unknown error and a failed attempt.
+- Choices in the actions (encryption, period, period mode) show readable labels in English and Polish.
 - English log report charts now label a single event as “1 occurrence” in HTML and plain text.
 - Administrators can remove unused schedule devices from Home Assistant after deleting the associated schedule. Active and disabled schedules keep their devices.
 - All actions now show their names, descriptions and field labels in English and Polish in Developer tools and the automation editor.

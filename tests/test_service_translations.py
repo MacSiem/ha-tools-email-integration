@@ -78,3 +78,21 @@ class VersionConsistencyTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SelectOptionTranslationTests(unittest.TestCase):
+    def test_every_select_option_has_en_and_pl_labels(self):
+        import yaml
+        root = pathlib.Path(__file__).resolve().parents[1] / 'custom_components' / 'ha_tools_email'
+        services = yaml.safe_load((root / 'services.yaml').read_text(encoding='utf-8'))
+        selects = [field['selector']['select'] for service in services.values() if service
+                   for field in (service.get('fields') or {}).values() if 'select' in field.get('selector', {})]
+        self.assertTrue(selects)
+        for lang in ('en', 'pl'):
+            labels = json.loads((root / 'translations' / f'{lang}.json').read_text(encoding='utf-8'))['selector']
+            for select in selects:
+                key = select.get('translation_key')
+                self.assertTrue(key, select)
+                for option in select['options']:
+                    self.assertTrue(labels[key]['options'].get(option), (lang, key, option))
+            self.assertIn('{address}', json.loads((root / 'translations' / f'{lang}.json').read_text(encoding='utf-8'))['exceptions']['invalid_recipient']['message'])

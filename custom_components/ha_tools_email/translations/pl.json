@@ -55,6 +55,19 @@
         "ssl": "SSL/TLS (zwykle port 465)",
         "none": "Brak (niezalecane)"
       }
+    },
+    "cadence": {
+      "options": {
+        "daily": "Dzienny",
+        "weekly": "Tygodniowy",
+        "monthly": "Miesięczny"
+      }
+    },
+    "period_mode": {
+      "options": {
+        "rolling": "Kroczący: ostatnie 24 godziny, 7 lub 30 dni",
+        "calendar": "Kalendarzowy: poprzedni pełny dzień, tydzień ISO lub miesiąc"
+      }
     }
   },
   "issues": {
@@ -293,6 +306,11 @@
           "description": "Opcjonalny limit wpisów logu w podsumowaniu, od 1 do 1000."
         }
       }
+    }
+  },
+  "exceptions": {
+    "invalid_recipient": {
+      "message": "To nie jest prawidłowy adres e-mail: {address}"
     }
   }
 }

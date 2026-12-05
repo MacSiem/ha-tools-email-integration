@@ -6,6 +6,7 @@ secrets.yaml at send time.
 """
 import inspect
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -46,6 +47,20 @@ from .storage import EmailStorage
 from .websocket_api import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
+
+
+_RECIPIENT_RE = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+")
+
+
+def _validated_recipients(value: str) -> list[str]:
+    """Split comma-separated addresses; reject anything that is not an address."""
+    recipients = [item.strip() for item in str(value or "").split(",") if item.strip()]
+    for item in recipients:
+        if not _RECIPIENT_RE.fullmatch(item):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_recipient",
+                translation_placeholders={"address": item})
+    return recipients
 
 def _resolve_secret(hass: HomeAssistant, value: str) -> str:
     """Resolve !secret references from secrets.yaml.
@@ -340,6 +355,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_send(call: ServiceCall) -> None:
         """Handle ha_tools_email.send service call."""
+        _validated_recipients(call.data.get("to", ""))
         async def prepare():
             cfg = await storage.async_get_smtp_config()
             to = call.data.get("to", "") or cfg.get("default_recipient", "")
@@ -444,7 +460,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
     async def handle_send_log_digest(call: ServiceCall) -> ServiceResponse:
         """Same log-digest path as the admin websocket send_now and Send now button."""
         from .scheduler import async_send_now
-        recipients = [item.strip() for item in call.data.get('to', '').split(',') if item.strip()]
+        recipients = _validated_recipients(call.data.get('to', ''))
         result = await async_send_now(hass, kind='log_digest',
             cadence=call.data.get('cadence', 'daily'), recipients=recipients,
             **({'period_mode': call.data['period_mode']} if 'period_mode' in call.data else {}),

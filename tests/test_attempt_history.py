@@ -166,9 +166,12 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
         module = ast.parse((ROOT / '__init__.py').read_text())
         register = next(n for n in module.body if isinstance(n, ast.AsyncFunctionDef) and n.name == '_async_register_services')
         nodes = [n for n in register.body if isinstance(n, ast.AsyncFunctionDef) and n.name in ('handle_send', 'handle_test')]
+        # Module-level recipient validation used by handle_send runs for real.
+        nodes = [n for n in module.body if (isinstance(n, ast.FunctionDef) and n.name == '_validated_recipients')
+                 or (isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == '_RECIPIENT_RE' for t in n.targets))] + nodes
         ns = {'hass': hass, 'storage': s, 'ServiceCall': object, '_send_email': send,
               'async_dispatch_attempt': history.async_dispatch_attempt,
-              'build_test_message': lambda cfg: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings'}
+              'build_test_message': lambda cfg: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings', 're': __import__('re'), 'DOMAIN': 'ha_tools_email', 'ServiceValidationError': ValueError}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), 'handlers', 'exec'), ns)
         await ns['handle_send'](types.SimpleNamespace(data={}))
         await ns['handle_test'](types.SimpleNamespace(data={}))
