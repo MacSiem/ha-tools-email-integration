@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.10 (Unreleased)
+## 2.4.10 (2026-12-05)
 
 - `send` and `send_log_digest` reject a recipient that is not an email address with a clear message in your language, instead of an unknown error and a failed attempt.
 - Choices in the actions (encryption, period, period mode) show readable labels in English and Polish.
