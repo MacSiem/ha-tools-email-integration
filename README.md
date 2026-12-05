@@ -1,6 +1,6 @@
 # HA Tools Email
 
-![Preview](banner.png)
+![HA Tools Email — energy reports in Home Assistant with optional email delivery](banner.png)
 
 Energy analysis, reports and optional email delivery for Home Assistant. Read energy reports inside HA without SMTP. Configure SMTP when you want to send mail or enable a mail schedule. Existing HA Tools service calls and server-side log digests remain supported.
 
