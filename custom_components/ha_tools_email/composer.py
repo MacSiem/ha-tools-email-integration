@@ -6,6 +6,7 @@ from calendar import monthrange
 from contextvars import ContextVar
 import ast
 from datetime import datetime, timedelta, timezone
+import ipaddress
 from html import escape
 import re
 from math import fsum, isfinite
@@ -274,7 +275,7 @@ def summarize_log_entries(
             continue
         dedup_keys.add(key)
         entry = dict(raw)
-        entry["_message"] = _entry_message(raw)
+        entry["_message"] = _mask_addresses(_entry_message(raw))
         entry["_timestamp_dt"] = when
         accepted.append(entry)
 
@@ -358,7 +359,7 @@ def render_log_digest_html(
         f"{_severity_badge(entry.get('level') or 'UNKNOWN')} "
         f"{escape(str(entry.get('name') or 'unknown'))}: "
         f"{escape(_log_excerpt(entry.get('_message') or ''))} "
-        f"<span style=\"color:#64748b\">x{_log_count_text(entry.get('count'), pl)}</span>"
+        f"<span style=\"color:#64748b\">x{_log_count_text(entry.get('count'), pl)}{_log_seen_html(entry, presentation)}</span>"
         "</li>"
         for entry in summary["recent_errors"]
     )
@@ -370,7 +371,7 @@ def render_log_digest_html(
         f"{_severity_badge(entry.get('level') or 'WARNING')} "
         f"{escape(str(entry.get('name') or 'unknown'))}: "
         f"{escape(_log_excerpt(entry.get('_message') or ''))} "
-        f"<span style=\"color:#64748b\">x{_log_count_text(entry.get('count'), pl)}</span>"
+        f"<span style=\"color:#64748b\">x{_log_count_text(entry.get('count'), pl)}{_log_seen_html(entry, presentation)}</span>"
         "</li>"
         for entry in summary["recent_warnings"]
     )
@@ -1317,23 +1318,24 @@ def _clean_energy_devices(
 
 
 def _render_log_plain(title: str, summary: dict[str, Any], presentation: dict[str, Any] | None = None) -> str:
-    pl = (presentation or _presentation())['language'] == 'pl'
+    presentation = presentation or _presentation()
+    pl = presentation['language'] == 'pl'
     tr = lambda en, polish: polish if pl else en
     lines = [title, f"{tr('Total retained occurrences', 'Liczba wystąpień w zachowanych wpisach')}: {_log_count_text(summary['total'], pl)}", '', tr('Counts by level:', 'Liczby według poziomu:')]
     lines.extend((f"- {level}: {_log_count_text(count, pl)}" for level,count in sorted(summary['level_counts'].items())) if summary['level_counts'] else ['- ' + tr('none','brak')])
     lines.extend(['', tr('Top loggers:', 'Najczęstsze źródła:')])
     lines.extend((f"- {logger}: {_log_count_text(count, pl)}" for logger,count in list(summary['logger_counts'].items())[:10]) if summary['logger_counts'] else ['- ' + tr('none','brak')])
     lines.extend(['', (f"Ostatnie błędy (do {summary.get('max_entries', 10)}):" if pl else f"Top {summary.get('max_entries', 10)} recent errors:")])
-    lines.extend((f"- {entry.get('level')} {entry.get('name')}: {_log_excerpt(entry.get('_message') or '')} x{_log_count_text(entry.get('count'), pl)}" for entry in summary['recent_errors']) if summary['recent_errors'] else ['- ' + tr('none','brak')])
+    lines.extend((f"- {entry.get('level')} {entry.get('name')}: {_log_excerpt(entry.get('_message') or '')} x{_log_count_text(entry.get('count'), pl)}{_log_seen_html(entry, presentation)}" for entry in summary['recent_errors']) if summary['recent_errors'] else ['- ' + tr('none','brak')])
     lines.extend(['', (f"Ostatnie ostrzeżenia (do {summary.get('max_entries', 10)}):" if pl else f"Top {summary.get('max_entries', 10)} recent warnings:")])
-    lines.extend((f"- {entry.get('name')}: {_log_excerpt(entry.get('_message') or '')} x{_log_count_text(entry.get('count'), pl)}" for entry in summary['recent_warnings']) if summary['recent_warnings'] else ['- ' + tr('none','brak')])
+    lines.extend((f"- {entry.get('name')}: {_log_excerpt(entry.get('_message') or '')} x{_log_count_text(entry.get('count'), pl)}{_log_seen_html(entry, presentation)}" for entry in summary['recent_warnings']) if summary['recent_warnings'] else ['- ' + tr('none','brak')])
     lines.append(tr('Full retained details are available locally in the Home Assistant system log.', 'Pełne zachowane szczegóły są dostępne lokalnie w dzienniku systemowym Home Assistant.'))
     return "\n".join(lines)
 
 
 def _log_excerpt(value: str, limit: int = 320) -> str:
     """Bound long diagnostics, selecting explicit JSON reasons wherever they occur."""
-    text = str(value or '')
+    text = _mask_addresses(value)
     if len(text) <= limit:
         return text
     priority, secondary = [], []
@@ -1367,6 +1369,34 @@ def _log_excerpt(value: str, limit: int = 320) -> str:
         return (' · '.join(parts))[:limit] + ' …'
     tail = max(1, limit // 6)
     return text[:limit-tail-3] + ' … ' + text[-tail:]
+
+
+_IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)")
+_IPV6 = re.compile(r"(?<![\w:.])([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?::\d{1,3}(?:\.\d{1,3}){3})?)(%[\w-]+)?(?![\w:]|\.\d)")
+
+
+def _mask_ipv6(match: re.Match) -> str:
+    candidate = match.group(1)
+    try:
+        address = ipaddress.IPv6Address(candidate)
+    except ValueError:
+        return match.group(0)
+    # Keep only the first group: enough to tell link-local from global, not the host.
+    first = address.exploded.split(":", 1)[0].lstrip("0") or "0"
+    return f"{first}:x:x:x"
+
+
+def _mask_ipv4(match: re.Match) -> str:
+    octets = match.groups()
+    if any(int(octet) > 255 for octet in octets):
+        return match.group(0)
+    return f"{int(octets[0])}.{int(octets[1])}.x.x"
+
+
+def _mask_addresses(value: str) -> str:
+    """Mask IPv4 (192.168.x.x) and IPv6 (fe80:x:x:x) addresses in log text."""
+    text = _IPV6.sub(_mask_ipv6, str(value or ""))
+    return _IPV4.sub(_mask_ipv4, text)
 
 
 def _entry_message(entry: dict[str, Any]) -> str:
@@ -1424,7 +1454,12 @@ def _log_exact(value: Any) -> tuple:
 
 
 def _group_retained_logs(entries: Iterable[dict[str, Any]], *, until: datetime | None = None) -> list[dict[str, Any]]:
+    """Group identical entries; keep a count and the first and last occurrence.
+
+    Messages that differ only by a masked IP address are the same problem.
+    """
     groups = {}
+    seen: dict[Any, tuple[datetime | None, datetime | None]] = {}
     for raw in entries:
         if not isinstance(raw, dict):
             continue
@@ -1434,9 +1469,18 @@ def _group_retained_logs(entries: Iterable[dict[str, Any]], *, until: datetime |
         supplied = next((key for key in ("id", "entry_id", "key", "hash") if
                          isinstance(raw.get(key), str) or type(raw.get(key)) in (int, float)
                          and isfinite(raw[key])), None)
-        identity = ("backend", supplied, _log_exact(raw[supplied])) if supplied else (
-            "exact", tuple((key in raw, _log_exact(raw.get(key))) for key in
-                           ("level", "name", "source", "message", "exception")))
+        if supplied:
+            identity = ("backend", supplied, _log_exact(raw[supplied]))
+        else:
+            text = _entry_message(raw)
+            masked = _mask_addresses(text)
+            message = _log_exact(raw.get("message")) if masked == text else ("masked", masked)
+            identity = ("exact", tuple((key in raw, message if key == "message" else _log_exact(raw.get(key)))
+                                       for key in ("level", "name", "source", "message", "exception")))
+        first, last = _entry_first_time(raw), when
+        known = seen.get(identity, (None, None))
+        seen[identity] = (min((t for t in (known[0], first) if t is not None), default=None),
+                          max((t for t in (known[1], last) if t is not None), default=None))
         count = _log_count(raw.get("count"))
         previous = groups.get(identity)
         if previous is None:
@@ -1451,7 +1495,36 @@ def _group_retained_logs(entries: Iterable[dict[str, Any]], *, until: datetime |
             groups[identity] = {**raw, "count": combined}
         else:
             previous["count"] = combined
+    for identity, group in groups.items():
+        group["_first_seen"], group["_last_seen"] = seen[identity]
     return list(groups.values())
+
+
+def _entry_first_time(entry: dict[str, Any]) -> datetime | None:
+    """First occurrence of a retained aggregate (HA keeps first_occurred and timestamp)."""
+    first = _entry_time({"timestamp": entry.get("first_occurred")}) if entry.get("first_occurred") is not None else None
+    return first or _entry_time(entry)
+
+
+def _log_seen_html(entry: dict[str, Any], presentation: dict[str, Any]) -> str:
+    text = _log_seen_text(entry, presentation)
+    return f" · {escape(text)}" if text else ""
+
+
+def _log_seen_text(entry: dict[str, Any], presentation: dict[str, Any]) -> str:
+    """'first 08:14 · last 21:03' in the report zone; dates when they differ."""
+    first, last = entry.get("_first_seen"), entry.get("_last_seen")
+    if first is None and last is None:
+        return ""
+    pl = presentation["language"] == "pl"
+    zone = presentation["zone"]
+    first = _aware(first or last).astimezone(zone)
+    last = _aware(last or first).astimezone(zone)
+    fmt = "%H:%M" if first.date() == last.date() else "%Y-%m-%d %H:%M"
+    if first == last or first.strftime(fmt) == last.strftime(fmt):
+        return ("o " if pl else "at ") + (f"{last:%Y-%m-%d %H:%M}")
+    return (f"pierwsze {first:{fmt}} · ostatnie {last:{fmt}}" if pl
+            else f"first {first:{fmt}} · last {last:{fmt}}") + (f" ({last:%Y-%m-%d})" if fmt == "%H:%M" else "")
 
 
 def _entry_time(entry: dict[str, Any]) -> datetime | None:
