@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.5.0 (Unreleased)
+## 2.5.0 (2026-12-06)
 
-- New entities for dashboard cards, found by their translation key: **Log errors in 24 hours** (ERROR and CRITICAL entries) and **Log warnings in 24 hours** (WARNING entries), counted over the last 24 hours independent of schedules, refreshed every 5 minutes and shortly after new log entries), **SMTP configured** (on when the settings are complete and the last SMTP test succeeded) and **Last report sent**. Their attributes contain numbers only.
+- New entities for dashboard cards, found by their translation key: **Log errors in 24 hours** (ERROR and CRITICAL entries) and **Log warnings in 24 hours** (WARNING entries), counted over the last 24 hours independent of schedules and refreshed every 5 minutes and shortly after new log entries; **SMTP configured** (on when the settings are complete and the last SMTP test succeeded) and **Last report sent**. Their attributes contain numbers only.
 - New `ha_tools_email.send_now` action (administrator only; automations and scripts may call it) sends an existing schedule now. Each schedule's **Send now** button calls this action, so a button press needs an administrator.
 - SMTP without a login: leave the username empty for a relay that accepts mail without authentication. No `AUTH` is sent; STARTTLS and SSL work as before.
 - Every message has a `Date` header in the Home Assistant time zone and a unique `Message-ID` on the sender's domain. A sender display name with non-ASCII characters is encoded on its own, so the address stays readable.
