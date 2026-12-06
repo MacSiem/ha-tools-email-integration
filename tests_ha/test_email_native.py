@@ -56,8 +56,10 @@ async def test_native_no_schedules_preserves_exact_native_inventory(hass, hass_s
         *(f'{entry.entry_id}_energy_{key}' for key in
           ('zone', 'price', 'next_cheap', 'today_cost', 'today', 'cheap_share_today', 'cheap')),
         f'{entry.entry_id}_reports_problem',
+        *(f'{entry.entry_id}_{key}' for key in
+          ('log_errors_24h', 'log_warnings_24h', 'smtp_configured', 'last_sent')),
     }
-    assert len(entries) == 8
+    assert len(entries) == 12
     assert not records(hass, entry)
     assert hass.data[DOMAIN]['email_native'].data == {}
 

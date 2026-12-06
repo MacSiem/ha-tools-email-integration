@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1] / 'custom_components/ha_tools_email'
 
 class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
     def fixture(self, *, fail=None, unload=True):
-        created = {'coordinator': [], 'registry': [], 'service': [], 'association': [], 'native': [], 'statistics_runtime': [], 'log_history': [],
+        created = {'coordinator': [], 'registry': [], 'service': [], 'association': [], 'native': [], 'statistics_runtime': [], 'log_history': [], 'status': [],
                    'platforms': {name: False for name in ('sensor', 'binary_sensor', 'button', 'event', 'calendar')}, 'unload_calls': []}
         events = []
         class Coordinator:
@@ -78,6 +78,14 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
             def async_stop(self):
                 self.running = False
                 self._unsubscribers.clear()
+        class Status:
+            def __init__(self, hass, storage):
+                self.running = False
+                created['status'].append(self)
+            async def async_start(self):
+                self.running = True
+            def async_stop(self):
+                self.running = False
         class LogHistory:
             def __init__(self, hass):
                 self.running = False
@@ -133,6 +141,7 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
                                     ('analysis_service', 'EnergyAnalysisService', Service),
                                     ('energy_source_device', 'EnergySourceDeviceAssociation', Association),
                                     ('email_native', 'EmailNativeCoordinator', Native),
+                                    ('email_status', 'EmailStatus', Status),
                                     ('energy_statistics_runtime', 'EnergyStatisticsRuntime', StatisticsRuntime)]:
             mod = types.ModuleType('lifecycle_fixture.' + filename); setattr(mod, name, cls); mods[mod.__name__] = mod
         return namespace, hass, types.SimpleNamespace(entry_id='synthetic'), created, events, mods

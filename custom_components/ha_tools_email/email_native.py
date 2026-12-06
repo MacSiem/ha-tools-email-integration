@@ -217,12 +217,29 @@ class EmailNativeCoordinator:
         elif not problem and old is not None:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
 
-    async def async_send(self, key, user_id, entity_id):
-        if not isinstance(user_id, str) or not user_id:
+    def key_for_schedule(self, schedule_id):
+        """Entity key of a configured schedule id, or None."""
+        if not isinstance(schedule_id, str) or not schedule_id:
+            return None
+        return next((key for key, sid in self.identities.items()
+                     if sid == schedule_id and key in self.data), None)
+
+    async def async_send(self, key, user_id, entity_id=None):
+        """Send one configured schedule now.
+
+        ``user_id`` None is an automation or script (HA supplied no user): the
+        administrator-only ``send_now`` action admits it like HA's admin
+        services, and an Energy report then runs as the automation principal.
+        ``entity_id`` None is the action path, where HA has already checked the
+        caller; the button press path passes its entity for the control check.
+        """
+        automation = user_id is None and entity_id is None
+        if not automation and (not isinstance(user_id, str) or not user_id):
             raise HomeAssistantError('An authenticated user is required')
-        user = await self.hass.auth.async_get_user(user_id)
-        if user is None or not user.is_active:
-            raise HomeAssistantError('Email action unavailable')
+        if not automation:
+            user = await self.hass.auth.async_get_user(user_id)
+            if user is None or not user.is_active:
+                raise HomeAssistantError('Email action unavailable')
         policy = await self.storage.async_get_feature_access()
         bucket = self.hass.data.get(DOMAIN, {})
         sid = self.identities.get(key)
@@ -230,7 +247,6 @@ class EmailNativeCoordinator:
         generation = bucket.get('schedule_generation')
         selected = None
         async def guard():
-            current = await self.hass.auth.async_get_user(user_id)
             row = self.data.get(key)
             if (not self.running or bucket is not self.hass.data.get(DOMAIN)
                     or bucket.get('email_native') is not self or bucket.get('storage') is not self.storage
@@ -238,10 +254,14 @@ class EmailNativeCoordinator:
                     or self.storage.current_smtp_revision != smtp_revision
                     or self.storage.current_schedule_revision != schedule_revision
                     or generation != bucket.get('schedule_generation')
-                    or row is None or self.identities.get(key) != sid
-                    or current is None or current.is_active is not True
+                    or row is None or self.identities.get(key) != sid):
+                raise HomeAssistantError('Email action unavailable')
+            if automation:
+                return
+            current = await self.hass.auth.async_get_user(user_id)
+            if (current is None or current.is_active is not True
                     or (row['kind'] == 'log_digest' and current.is_admin is not True)
-                    or not current.permissions.check_entity(entity_id, POLICY_CONTROL)
+                    or (entity_id is not None and not current.permissions.check_entity(entity_id, POLICY_CONTROL))
                     or policy['status'] != 'ready'
                     or not feature_access_allowed(policy['policy'], PURPOSE_FEATURES[row['kind']], 'execute',
                         user_id=user_id, is_active=current.is_active, is_admin=current.is_admin)):
@@ -256,9 +276,15 @@ class EmailNativeCoordinator:
             await guard()
             if current != selected:
                 raise HomeAssistantError('Email schedule changed')
+        actor = user_id
+        if automation and selected['kind'] == 'energy_report':
+            service = bucket.get('energy_analysis')
+            if service is None:
+                raise HomeAssistantError('Email action unavailable')
+            actor = service._automation_actor()
         try:
-            await async_send_now(self.hass, kind=selected['kind'], cadence=selected['cadence'],
-                recipients=selected.get('recipients') or [], actor=user_id,
+            return await async_send_now(self.hass, kind=selected['kind'], cadence=selected['cadence'],
+                recipients=selected.get('recipients') or [], actor=actor,
                 before_send=before_send, attempt_schedule_id=sid)
         except Exception:
             raise HomeAssistantError('Email attempt unavailable; check its status') from None

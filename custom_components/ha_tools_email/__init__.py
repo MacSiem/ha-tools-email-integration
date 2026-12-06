@@ -201,6 +201,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .energy import EnergySnapshotCoordinator
     from .log_history import LogHistory
     from .email_native import EmailNativeCoordinator
+    from .email_status import EmailStatus
     from .energy_statistics_runtime import EnergyStatisticsRuntime
     from .energy_source_device import EnergySourceDeviceAssociation
     from .registry_adapter import RegistryMembership
@@ -221,6 +222,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     association = EnergySourceDeviceAssociation(hass, entry)
     native = EmailNativeCoordinator(hass, entry, coordinator.storage)
     bucket["email_native"] = native
+    status = EmailStatus(hass, coordinator.storage)
+    bucket["email_status"] = status
     statistics_runtime = EnergyStatisticsRuntime(hass, entry.entry_id)
     bucket["energy_statistics_runtime"] = statistics_runtime
     platforms = ["sensor", "binary_sensor", "button", "event", "calendar"]
@@ -234,6 +237,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await log_history.async_start()
         await coordinator.async_start()
         await native.async_start()
+        await status.async_start()
         await hass.config_entries.async_forward_entry_setups(entry, platforms)
         platforms_forwarded = True
         bucket['energy_source_device'] = association
@@ -246,6 +250,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         statistics_runtime.async_stop()
         await log_history.async_stop()
         native.async_stop()
+        status.async_stop()
         association.async_stop()
         if service is not None:
             service.async_stop()
@@ -253,7 +258,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             registry.stop()
         coordinator.async_stop()
         current = hass.data.get(DOMAIN, {})
-        for key, owned in (('log_history', log_history), ('energy_statistics_runtime', statistics_runtime), ('email_native', native), ('energy_source_device', association),
+        for key, owned in (('log_history', log_history), ('energy_statistics_runtime', statistics_runtime), ('email_native', native), ('email_status', status), ('energy_source_device', association),
                            ('energy_analysis', service), ('energy_membership', registry),
                            ('energy_snapshot', coordinator)):
             if current.get(key) is owned:
@@ -289,6 +294,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         native = bucket.pop("email_native", None)
         if native:
             native.async_stop()
+        status = bucket.pop("email_status", None)
+        if status:
+            status.async_stop()
         association = bucket.pop('energy_source_device', None)
         if association:
             association.async_stop()
@@ -463,6 +471,25 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             vol.Optional('to'): cv.string,
             vol.Optional('period_mode'): vol.In(['rolling', 'calendar']),
             vol.Optional('max_entries'): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000))}),
+        supports_response=SupportsResponse.OPTIONAL)
+
+    async def handle_send_now(call: ServiceCall) -> ServiceResponse:
+        """Send one existing schedule now (administrators and automations only).
+
+        The per-schedule Send now button calls this action in the presser's
+        context, so the same administrator check applies to both.
+        """
+        native = hass.data.get(DOMAIN, {}).get("email_native")
+        key = native.key_for_schedule(call.data["schedule_id"]) if native is not None else None
+        if key is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_schedule")
+        result = await native.async_send(key, call.context.user_id)
+        from datetime import datetime, timezone
+        return {"at": datetime.now(timezone.utc).isoformat(), "result": result["status"],
+                "channel": result.get("channel", "email"), "attempt_id": result["attempt_id"]}
+
+    _register_admin_response_service(hass, DOMAIN, "send_now", handle_send_now,
+        schema=vol.Schema({vol.Required("schedule_id"): vol.All(cv.string, vol.Length(min=1, max=128))}),
         supports_response=SupportsResponse.OPTIONAL)
 
     # Register services

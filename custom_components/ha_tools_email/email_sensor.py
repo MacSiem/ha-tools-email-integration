@@ -1,6 +1,7 @@
 """Per-schedule timestamps/result; absent complete log producer stays unknown."""
 from datetime import datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
+from homeassistant.const import EntityCategory
 from .email_entity import EmailScheduleEntity
 from .native_report_projection import RESULT_OPTIONS
 
@@ -12,7 +13,15 @@ def entities(coordinator, key):
     return [EmailStatusSensor(coordinator, key, field) for field in fields]
 
 
+DIAGNOSTIC_FIELDS = ('last_attempt', 'next_report', 'result')
+
+
 class EmailStatusSensor(EmailScheduleEntity, SensorEntity):
+    @property
+    def entity_category(self):
+        # Delivery bookkeeping; the log counters stay primary values.
+        return EntityCategory.DIAGNOSTIC if self.field in DIAGNOSTIC_FIELDS else None
+
     @property
     def device_class(self):
         if self.field in ('last_attempt', 'next_report'):

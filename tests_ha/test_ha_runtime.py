@@ -285,7 +285,9 @@ async def test_diagnostics_are_redacted(hass, hass_storage):
     text = str(diag)
     for secret in ("DIAG-SECRET", "user@example.com", "family@example.com", "x@example.com", "smtp.example.com"):
         assert secret not in text
-    assert diag["smtp_config"]["password_kind"] == "literal"
+    assert diag["smtp"]["password_kind"] == "literal"
+    assert diag["smtp"]["configured"] is True
+    assert diag["schedules"]["count"] == 1
 
 
 async def test_single_config_entry_and_unload(hass, hass_storage):

@@ -163,6 +163,31 @@
       },
       "email_warnings_24h": {
         "name": "Ostrzeżenia w 24 godziny"
+      },
+      "log_errors_24h": {
+        "name": "Błędy w logu z 24 godzin",
+        "state_attributes": {
+          "covered_seconds": {
+            "name": "Obserwowane sekundy"
+          },
+          "requested_seconds": {
+            "name": "Sekundy okna"
+          }
+        }
+      },
+      "log_warnings_24h": {
+        "name": "Ostrzeżenia w logu z 24 godzin",
+        "state_attributes": {
+          "covered_seconds": {
+            "name": "Obserwowane sekundy"
+          },
+          "requested_seconds": {
+            "name": "Sekundy okna"
+          }
+        }
+      },
+      "last_sent": {
+        "name": "Ostatni wysłany raport"
       }
     },
     "binary_sensor": {
@@ -171,6 +196,9 @@
       },
       "reports_problem": {
         "name": "Problem z wysyłką raportów"
+      },
+      "smtp_configured": {
+        "name": "SMTP skonfigurowany"
       }
     },
     "button": {
@@ -307,11 +335,24 @@
           "description": "Opcjonalny limit wpisów logu w podsumowaniu, od 1 do 1000."
         }
       }
+    },
+    "send_now": {
+      "name": "Wyślij zaplanowany raport teraz",
+      "description": "Wysyła teraz istniejący harmonogram raportu, z jego odbiorcami i okresem (tylko administrator; mogą go wywołać automatyzacje i skrypty). Odpowiedź zawiera at, result, channel i attempt_id. Przycisk „Wyślij teraz” każdego harmonogramu wywołuje tę akcję.",
+      "fields": {
+        "schedule_id": {
+          "name": "ID harmonogramu",
+          "description": "ID skonfigurowanego harmonogramu, zwracane przez ha_tools_email/list_schedules."
+        }
+      }
     }
   },
   "exceptions": {
     "invalid_recipient": {
       "message": "To nie jest prawidłowy adres e-mail: {address}"
+    },
+    "unknown_schedule": {
+      "message": "Brak harmonogramu raportu o tym ID."
     }
   }
 }

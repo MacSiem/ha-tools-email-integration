@@ -35,7 +35,8 @@ async def test_native_forwarded_entities_availability_metadata_unload_reload(has
                if r.unique_id.startswith(f'{entry.entry_id}_energy_')}
     assert set(records) == {'zone', 'price', 'next_cheap', 'today_cost', 'today',
                             'cheap_share_today', 'cheap'}
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 8
+    # 7 Energy entities, reports_problem and the 4 card-contract status entities (2.5.0).
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 12
     reports_id = registry.async_get_entity_id('binary_sensor', DOMAIN,
                                               f'{entry.entry_id}_reports_problem')
     assert reports_id is not None
@@ -72,7 +73,8 @@ async def test_native_forwarded_entities_availability_metadata_unload_reload(has
                    (r.entity_id, r.id, r.unique_id)
                    for r in er.async_entries_for_config_entry(registry, entry.entry_id)
                    if r.unique_id.startswith(f'{entry.entry_id}_energy_')}
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 8
+    # 7 Energy entities, reports_problem and the 4 card-contract status entities (2.5.0).
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 12
     assert registry.async_get_entity_id('binary_sensor', DOMAIN,
         f'{entry.entry_id}_reports_problem') == reports_id
     assert float(hass.states.get(records['price'].entity_id).state) == 1.2

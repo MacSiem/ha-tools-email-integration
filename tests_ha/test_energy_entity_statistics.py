@@ -106,7 +106,8 @@ async def test_native_rebind_preserves_all_seven_ids_customizations_and_foreign_
         current = records(hass, entry)
         assert {row.device_id for row in current.values()} == {expected}
         assert custom == {key: custom_fields(row) for key, row in current.items()}
-        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 8
+        # 7 Energy entities, reports_problem and the 4 card-contract status entities (2.5.0).
+        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 12
         report_id = registry.async_get_entity_id('binary_sensor', DOMAIN,
                                                  f'{entry.entry_id}_reports_problem')
         assert registry.async_get(report_id).device_id == fallback

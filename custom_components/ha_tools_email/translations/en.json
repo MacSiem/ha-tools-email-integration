@@ -163,6 +163,31 @@
       },
       "email_warnings_24h": {
         "name": "Warnings in 24 hours"
+      },
+      "log_errors_24h": {
+        "name": "Log errors in 24 hours",
+        "state_attributes": {
+          "covered_seconds": {
+            "name": "Observed seconds"
+          },
+          "requested_seconds": {
+            "name": "Window seconds"
+          }
+        }
+      },
+      "log_warnings_24h": {
+        "name": "Log warnings in 24 hours",
+        "state_attributes": {
+          "covered_seconds": {
+            "name": "Observed seconds"
+          },
+          "requested_seconds": {
+            "name": "Window seconds"
+          }
+        }
+      },
+      "last_sent": {
+        "name": "Last report sent"
       }
     },
     "binary_sensor": {
@@ -171,6 +196,9 @@
       },
       "reports_problem": {
         "name": "Report delivery problem"
+      },
+      "smtp_configured": {
+        "name": "SMTP configured"
       }
     },
     "button": {
@@ -307,11 +335,24 @@
           "description": "Optional limit of log entries in the digest, 1 to 1000."
         }
       }
+    },
+    "send_now": {
+      "name": "Send scheduled report now",
+      "description": "Send an existing report schedule now, with its own recipients and period (administrator only; automations and scripts may call it). The response contains at, result, channel and attempt_id. Each schedule's Send now button calls this action.",
+      "fields": {
+        "schedule_id": {
+          "name": "Schedule ID",
+          "description": "ID of a configured schedule, as returned by ha_tools_email/list_schedules."
+        }
+      }
     }
   },
   "exceptions": {
     "invalid_recipient": {
       "message": "Not a valid email address: {address}"
+    },
+    "unknown_schedule": {
+      "message": "No report schedule with this ID."
     }
   }
 }

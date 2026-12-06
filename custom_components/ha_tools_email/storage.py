@@ -536,6 +536,7 @@ class EmailStorage:
             await self._store.async_save_confirmed(candidate)
             self._data = candidate
             self._smtp_revision += 1
+            self._report_status_changed()
 
     async def async_password_via_options(self) -> bool:
         """Return True when the stored password was entered through the options flow."""

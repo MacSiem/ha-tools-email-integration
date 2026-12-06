@@ -17,6 +17,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
         EnergySensor(coordinator, entry, 'today', 'entity_facts', 'import_kwh'),
         EnergySensor(coordinator, entry, 'cheap_share_today', 'entity_facts', 'cheap_share_pct'),
     ])
+    status = hass.data[DOMAIN].get("email_status")
+    if status is not None:
+        from .email_status_entity import sensors
+        async_add_entities(sensors(status, entry))
     native = hass.data[DOMAIN].get("email_native")
     if native is not None:
         from .email_sensor import entities

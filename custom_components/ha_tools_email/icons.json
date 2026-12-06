@@ -1,0 +1,125 @@
+{
+  "entity": {
+    "sensor": {
+      "energy_zone": {
+        "default": "mdi:clock-outline",
+        "state": {
+          "cheap": "mdi:piggy-bank-outline",
+          "expensive": "mdi:cash-multiple",
+          "mixed": "mdi:swap-horizontal"
+        }
+      },
+      "energy_price": {
+        "default": "mdi:currency-usd"
+      },
+      "energy_next_cheap": {
+        "default": "mdi:clock-start"
+      },
+      "energy_today": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "energy_cheap_share_today": {
+        "default": "mdi:chart-pie"
+      },
+      "energy_today_cost": {
+        "default": "mdi:cash"
+      },
+      "email_last_attempt": {
+        "default": "mdi:email-sync-outline"
+      },
+      "email_next_report": {
+        "default": "mdi:calendar-clock"
+      },
+      "email_result": {
+        "default": "mdi:email-alert-outline",
+        "state": {
+          "accepted_by_smtp": "mdi:email-check-outline"
+        }
+      },
+      "email_errors_24h": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "email_warnings_24h": {
+        "default": "mdi:alert-outline"
+      },
+      "log_errors_24h": {
+        "default": "mdi:alert-circle-outline",
+        "range": {
+          "0": "mdi:check-circle-outline",
+          "1": "mdi:alert-circle-outline"
+        }
+      },
+      "log_warnings_24h": {
+        "default": "mdi:alert-outline",
+        "range": {
+          "0": "mdi:check-circle-outline",
+          "1": "mdi:alert-outline"
+        }
+      },
+      "last_sent": {
+        "default": "mdi:email-fast-outline"
+      }
+    },
+    "binary_sensor": {
+      "energy_cheap": {
+        "default": "mdi:piggy-bank-outline",
+        "state": {
+          "off": "mdi:cash-multiple"
+        }
+      },
+      "reports_problem": {
+        "default": "mdi:email-check-outline",
+        "state": {
+          "on": "mdi:email-alert-outline"
+        }
+      },
+      "smtp_configured": {
+        "default": "mdi:email-off-outline",
+        "state": {
+          "on": "mdi:email-check-outline"
+        }
+      }
+    },
+    "button": {
+      "email_send": {
+        "default": "mdi:send"
+      }
+    },
+    "event": {
+      "email_attempt": {
+        "default": "mdi:email-outline"
+      }
+    },
+    "calendar": {
+      "email_schedule": {
+        "default": "mdi:calendar-clock"
+      }
+    }
+  },
+  "services": {
+    "send": {
+      "service": "mdi:email-send-outline"
+    },
+    "test": {
+      "service": "mdi:email-check-outline"
+    },
+    "save_config": {
+      "service": "mdi:content-save-cog-outline"
+    },
+    "get_config": {
+      "service": "mdi:cog-outline"
+    },
+    "list_secrets": {
+      "service": "mdi:key-outline"
+    },
+    "send_energy_report": {
+      "service": "mdi:lightning-bolt"
+    },
+    "send_log_digest": {
+      "service": "mdi:text-box-search-outline"
+    },
+    "send_now": {
+      "service": "mdi:send-clock-outline"
+    }
+  }
+}

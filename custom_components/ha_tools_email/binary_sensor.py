@@ -12,6 +12,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
     native = hass.data[DOMAIN].get('email_native')
     if native is not None:
         async_add_entities([ReportsProblemSensor(native, entry)])
+    status = hass.data[DOMAIN].get('email_status')
+    if status is not None:
+        from .email_status_entity import SmtpConfiguredSensor
+        async_add_entities([SmtpConfiguredSensor(status, entry, 'smtp_configured')])
 
 
 class EnergyCheapSensor(EnergySnapshotEntity, BinarySensorEntity):

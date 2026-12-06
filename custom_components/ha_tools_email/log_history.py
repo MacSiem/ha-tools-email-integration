@@ -66,6 +66,12 @@ class LogHistory:
         self._unsub = None
         self._unsub_shutdown = None
         self._task = None
+        self._capture_listeners = set()
+
+    def add_capture_listener(self, listener):
+        """Call ``listener()`` in the event loop after each captured WARNING+ entry."""
+        self._capture_listeners.add(listener)
+        return lambda: self._capture_listeners.discard(listener)
 
     async def async_start(self):
         raw = await self.store.async_load()
@@ -123,6 +129,9 @@ class LogHistory:
                 'name': str(entry.get('name') or 'unknown')[:512],
                 'level': str(entry.get('level') or 'UNKNOWN')[:32],
                 'fingerprint': hashlib.sha256(identity.encode('utf-8', 'replace')).hexdigest()})
+        # Logging can run in any thread; listeners run in the event loop.
+        for listener in tuple(self._capture_listeners):
+            self.hass.loop.call_soon_threadsafe(listener)
 
     def lost(self, stamp):
         with self._lock:
@@ -178,6 +187,53 @@ class LogHistory:
                 raise
             self.data = candidate
             self._since = end
+
+    def recent_counts(self, now, window):
+        """Errors and warnings observed in the window, without Store IO.
+
+        Reads the confirmed hourly ledger plus the in-memory tail, so a fresh
+        log entry is counted before its checkpoint. Numbers only.
+        """
+        end = now.timestamp()
+        start = int((end - window.total_seconds()) // 60) * 60
+        errors = warnings = 0
+        with self._lock:
+            pending = list(self._pending)
+            lost, since = self._lost, self._since
+        for hour, groups in self.data['hours'].items():
+            stamp = int(hour)
+            if stamp >= end or stamp + 3600 <= start:
+                continue
+            for row in groups.values():
+                minutes = row.get('minutes')
+                if isinstance(minutes, dict):
+                    count = sum(value for minute, value in minutes.items()
+                                if start <= stamp + int(minute) * 60 < end)
+                    if row.get('legacy_count') and stamp >= start:
+                        count += row['legacy_count']
+                elif stamp >= start:
+                    count = row.get('count', 0)
+                else:
+                    count = 0
+                level = str(row.get('level') or '').upper()
+                if level in ('ERROR', 'CRITICAL'):
+                    errors += count
+                elif level == 'WARNING':
+                    warnings += count
+        for row in pending:
+            if not start <= float(row['timestamp']) < end + 60:
+                continue
+            level = str(row.get('level') or '').upper()
+            if level in ('ERROR', 'CRITICAL'):
+                errors += 1
+            elif level == 'WARNING':
+                warnings += 1
+        covered = sum(max(0, min(end, b) - max(start, a)) for a, b in self.data['coverage'])
+        if since is not None and lost is None:
+            covered += max(0, end - max(start, since))
+        requested = end - start
+        return {'errors': errors, 'warnings': warnings,
+                'covered_seconds': int(min(covered, requested)), 'requested_seconds': int(requested)}
 
     async def async_query(self, start, end):
         try:
