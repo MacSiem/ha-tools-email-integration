@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.0 (Unreleased)
+
+- New entities for dashboard cards, found by their translation key: **Log errors in 24 hours** (ERROR and CRITICAL entries) and **Log warnings in 24 hours** (WARNING entries), counted over the last 24 hours independent of schedules, refreshed every 5 minutes and shortly after new log entries), **SMTP configured** (on when the settings are complete and the last SMTP test succeeded) and **Last report sent**. Their attributes contain numbers only.
+- New `ha_tools_email.send_now` action (administrator only; automations and scripts may call it) sends an existing schedule now. Each schedule's **Send now** button calls this action, so a button press needs an administrator.
+- SMTP without a login: leave the username empty for a relay that accepts mail without authentication. No `AUTH` is sent; STARTTLS and SSL work as before.
+- Every message has a `Date` header in the Home Assistant time zone and a unique `Message-ID` on the sender's domain. A sender display name with non-ASCII characters is encoded on its own, so the address stays readable.
+- Energy Email stays below Gmail's clipping limit: a day with 15-minute readings is shown as 24 hourly bars, included sub-meters beyond twelve are summarised in HTML (the text version lists all), and repeated column widths are written once. A typical day is about 30% smaller.
+- Log Digest groups identical problems, including ones that differ only by an IP address, with their count and first and last occurrence. IPv4 and IPv6 addresses in log text are masked (`192.168.x.x`, `fe80:x:x:x`).
+- Energy dashboards load faster: one report request reads each Recorder window once, completed windows are reused for five minutes within the clock hour, and identical concurrent requests share one computation. The results are unchanged.
+- Diagnostics contain only flags and counts: no addresses, SMTP host, user name or log content.
+- Icons for all entities and actions; per-schedule last attempt, next report and result sensors are diagnostic entities.
+
 ## 2.4.10 (2026-12-05)
 
 - `send` and `send_log_digest` reject a recipient that is not an email address with a clear message in your language, instead of an unknown error and a failed attempt.

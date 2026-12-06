@@ -23,7 +23,8 @@ For email delivery, open **Settings → Devices & services → HA Tools Email �
 2. **SMTP settings in the integration options.** Open **Settings → Devices &
    services → HA Tools Email → Configure** and enter server, port, encryption,
    username, password (or the name of a `secrets.yaml` key), sender and default
-   recipients. You can send a test email before saving. Settings are kept with
+   recipients. Leave the username empty for a relay that accepts mail without a
+   login. You can send a test email before saving. Settings are kept with
    Home Assistant's Store helper; the password is never shown again and is never
    stored in the config entry options. Existing
    `<config>/ha-tools/smtp-config.json` settings are migrated automatically
@@ -53,7 +54,28 @@ For email delivery, open **Settings → Devices & services → HA Tools Email �
 
 The integration exposes services, a websocket API and the shared Energy device described below. Its seven read-only Energy entities provide current tariff zone, usage price, cheap-period status, next cheap start, today’s measured usage cost, grid import today and cheap-energy share today. They do not enable notifications.
 
-Each configured Email schedule also has its own status sensors, a Send now button, attempt event and read-only calendar. The next-report time follows the saved calendar; manually sending does not consume an automatic schedule period. A disabled calendar can still be sent manually by an authorized user. The mail-server-accepted outcome does not confirm delivery. Error and warning counts stay unknown until a complete 24-hour source is available. Existing entity names and customizations are preserved.
+Each configured Email schedule also has its own status sensors, a Send now button, attempt event and read-only calendar. The next-report time follows the saved calendar; manually sending does not consume an automatic schedule period. A disabled calendar can still be sent manually by an administrator (the button calls `ha_tools_email.send_now`). The mail-server-accepted outcome does not confirm delivery. The per-schedule error and warning counts stay unknown until a complete 24-hour source is available; the device-wide log counters below always show what was observed. Last attempt, next report and result are diagnostic entities. Existing entity names and customizations are preserved.
+
+### Status entities for dashboards (2.5+)
+
+The **HA Tools Email** device has four entities that dashboard cards use. Cards
+find them by integration (`ha_tools_email`) and translation key, so renaming an
+entity ID does not break them. Attributes hold numbers only: no log text,
+logger names, paths, IP or e-mail addresses.
+
+| Translation key | Entity | Meaning |
+|---|---|---|
+| `log_errors_24h` | sensor, measurement | ERROR and CRITICAL log entries in the last 24 hours, independent of schedules. |
+| `log_warnings_24h` | sensor, measurement | WARNING log entries in the last 24 hours. |
+| `smtp_configured` | binary sensor, diagnostic | On when the SMTP settings are complete and the last SMTP test was accepted (without a test, the last e-mail send). |
+| `last_sent` | timestamp sensor, diagnostic | Last log digest or Energy report accepted by the mail server or Home Assistant. |
+| `reports_problem` | binary sensor | Report delivery problem (unchanged). |
+
+The log counters come from the integration's own observation of the log (the
+same WARNING+ stream as **Settings → System → Logs**). They refresh every
+5 minutes and about 10 seconds after new entries (and after `system_log_event`
+when that event is enabled). `covered_seconds` and `requested_seconds` show how
+much of the 24 hours was observed: after a restart the downtime is not counted.
 
 Deleting a schedule keeps its device so you can restore the schedule later. To remove an unused device, open **Settings → Devices & services → Devices**, select that schedule’s device, and choose **Delete** from its menu. Home Assistant requires an administrator for this action.
 
@@ -124,9 +146,10 @@ or Polish in **Developer tools → Actions**, following the Home Assistant langu
 | `ha_tools_email.list_secrets` | Admin-only: return available `secrets.yaml` key names only — secret values are never returned. |
 | `ha_tools_email.send_energy_report` | Admin-only: send one completed calendar energy report to an HA notification, a `notify` service or email. Optionally returns the attempt. |
 | `ha_tools_email.send_log_digest` | Admin-only: send the Home Assistant log digest by email now. Optionally returns the attempt. |
+| `ha_tools_email.send_now` | Admin-only: send an existing schedule now, with its own recipients and period. Each schedule's **Send now** button calls it. Optionally returns the attempt. |
 
 A response (`response_variable`) is returned by `get_config`, `list_secrets`
-(always) and by `send_energy_report` and `send_log_digest` (when requested).
+(always) and by `send_energy_report`, `send_log_digest` and `send_now` (when requested).
 `result` is `accepted_by_smtp` or `accepted_by_notify`: the mail server or
 Home Assistant accepted the message, which does not confirm delivery. A failed
 or uncertain send raises an error and is never repeated automatically; check
@@ -165,7 +188,7 @@ service: ha_tools_email.test
 |---|---|---|
 | `server` | yes | SMTP host name. |
 | `port` | yes | 1–65535. |
-| `username` | yes | SMTP login. |
+| `username` | no | SMTP login. Leave empty for a server that accepts mail without a login (no `AUTH`); a password is then not needed. |
 | `password_secret` | no | Name of a `secrets.yaml` key holding the password. When omitted, the current password is kept. A `password` field is rejected. |
 | `sender` | yes | From address. |
 | `encryption` | yes | `starttls`, `ssl` or `none`. |
@@ -221,6 +244,52 @@ target.
 The response contains `at`, `result`, `channel` (`email`) and `attempt_id`.
 The digest is composed by the same code as scheduled log digests and requires
 SMTP settings.
+
+### `ha_tools_email.send_now`
+
+| Field | Required | Description |
+|---|---|---|
+| `schedule_id` | yes | ID of a configured schedule (the `id` returned by the websocket command `ha_tools_email/list_schedules`, also shown by the Email & Reports card). |
+
+Sends the schedule now with its own kind, period and recipients; it does not
+consume the automatic period. Only administrators may call it interactively
+(`Unauthorized` otherwise); automations and scripts may call it. An Energy
+schedule sent by an automation runs as the automation, like
+`send_energy_report`. The per-schedule **Send now** button calls this action in
+the context of the person who pressed it, so pressing it also requires an
+administrator. The response contains `at`, `result`, `channel` and `attempt_id`.
+
+```yaml
+action: ha_tools_email.send_now
+data:
+  schedule_id: 3f2b1c9e-0000-4000-8000-000000000000
+response_variable: attempt
+```
+
+A [Bubble Card](https://github.com/Clooos/Bubble-Card) button that shows
+today's log errors and sends a log report after confirmation:
+
+```yaml
+type: custom:bubble-card
+card_type: button
+button_type: state
+entity: sensor.ha_tools_email_log_errors_in_24_hours
+name: Logs
+icon: mdi:text-box-search-outline
+show_state: true
+tap_action:
+  action: perform-action
+  perform_action: ha_tools_email.send_now
+  data:
+    schedule_id: 3f2b1c9e-0000-4000-8000-000000000000
+  confirmation:
+    text: Send the log report now?
+hold_action:
+  action: more-info
+```
+
+Use the entity IDs from your installation (**Settings → Devices & services →
+HA Tools Email → HA Tools Email** device).
 
 ## Automation examples
 
@@ -687,5 +756,7 @@ MIT - see [LICENSE](LICENSE).
 ## Privacy and data
 
 SMTP settings, recipients and reports are processed on your Home Assistant server. Sending a message transmits its content to the configured SMTP provider and recipients. Review those destinations and report content before enabling a schedule. Do not share passwords, addresses or raw configuration in public issues.
+
+Downloaded diagnostics contain only the version, flags and counts (for example whether SMTP is configured, the encryption mode and the number of schedules and attempts by outcome). They contain no addresses, SMTP host, user name, schedule IDs or log content. Log Digest masks IPv4 and IPv6 addresses in log text.
 
 See [SECURITY.md](SECURITY.md) for safe vulnerability reporting and [NOTICE](NOTICE) for licensing notices.
