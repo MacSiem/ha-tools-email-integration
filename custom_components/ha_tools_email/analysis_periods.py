@@ -6,6 +6,8 @@ server clock, never a browser date. ``ready`` means resolved, not measured.
 from __future__ import annotations
 
 from calendar import monthrange
+from collections import OrderedDict
+from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -103,7 +105,41 @@ def _extra_baseline(kind, start, end, target_day, zone):
                    partial=target_end < target_limit, clamps=clamps)
 
 
+_MEMO = OrderedDict()
+_MEMO_SIZE = 256
+
+
 def resolve_analysis_periods(kind, now, timezone_name, *, anchor=None):
+    """Memoized calendar resolution; see ``_resolve_analysis_periods``.
+
+    The result depends on the clock only through the last completed UTC hour
+    and the local date, so those (not the full instant) are the key. Every
+    caller receives its own copy; callers add fields to the returned plans.
+    """
+    if (not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None
+            or type(kind) is not str or type(timezone_name) is not str
+            or (anchor is not None and type(anchor) is not str)):
+        # Only aware clocks and plain values are memoized; anything else takes
+        # the validating path, which reports the exact reason.
+        return _resolve_analysis_periods(kind, now, timezone_name, anchor=anchor)
+    try:
+        key = (kind, timezone_name, anchor, now.astimezone(UTC).replace(minute=0, second=0, microsecond=0),
+               now.astimezone(ZoneInfo(timezone_name)).date())
+        hash(key)
+    except Exception:  # noqa: BLE001 - invalid input keeps the exact validating path
+        return _resolve_analysis_periods(kind, now, timezone_name, anchor=anchor)
+    hit = _MEMO.get(key)
+    if hit is None:
+        hit = _resolve_analysis_periods(kind, now, timezone_name, anchor=anchor)
+        _MEMO[key] = hit
+        while len(_MEMO) > _MEMO_SIZE:
+            _MEMO.popitem(last=False)
+    else:
+        _MEMO.move_to_end(key)
+    return deepcopy(hit)
+
+
+def _resolve_analysis_periods(kind, now, timezone_name, *, anchor=None):
     """Resolve day/week/month/year and all W24 calendar comparison windows.
 
     Return JSON-safe dictionaries. An optional strict ISO date selects a past

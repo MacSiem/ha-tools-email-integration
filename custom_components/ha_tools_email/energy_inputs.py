@@ -153,6 +153,13 @@ def normalize_short_hour(raw, metadata, ids, start, end, *, allow_cell=False):
 async def async_short_hour(service, configuration, start, end, guard):
     ids = list(dict.fromkeys([row['entity_id'] for row in configuration['grid_sensors']] +
                             [row['stat_consumption'] for row in configuration['consumers']]))
+    from .energy_read_cache import async_reuse
+    # Five-minute rows change every five minutes: reused within one request only.
+    return await async_reuse('short_hour', service.hass, ids, start, end, None,
+                             partial(_async_short_hour, service, ids, start, end, guard), settled=False)
+
+
+async def _async_short_hour(service, ids, start, end, guard):
     await guard()
     metadata = await async_get_energy_metadata(service.hass, ids)
     await guard()

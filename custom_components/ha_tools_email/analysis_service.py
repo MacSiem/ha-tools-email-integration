@@ -6,6 +6,7 @@ raw source-by-year matrix is cached here; only one detached schema2 DTO survives
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -16,6 +17,8 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from .analysis_periods import resolve_analysis_periods
+from . import energy_read_cache
+from .energy_read_cache import WindowCache
 from .report_window import ReportWindow
 from .report_actor import _ScheduleActor, _AutomationActor
 from .feature_access import validate_feature_access
@@ -41,6 +44,7 @@ from .energy_group_mean7 import compare_daily_group_mean7
 
 MAX_PENDING_ANALYSES = 4
 CACHE_SECONDS = 300
+CACHE_ENTRIES = 6
 
 
 def _digest(value):
@@ -156,17 +160,53 @@ class EnergyAnalysisService:
         self._stopped = False
         self._cache = None
         self._report_colors = None
+        self._window_cache = WindowCache()
+        self._inflight = {}
         self._normalization = None
         self._native_normalization = None
         self._native_metadata = {}
         self._native_states = {}
         self._update_subscriptions = set()
 
+    @property
+    def _cache(self):
+        """Most recent (key, at, result) entry, or None when nothing is cached.
+
+        Several detached results are kept (one per request context), so the
+        Energy card's day model and its live "so far" read do not evict each
+        other. Assigning None clears every entry (fail closed).
+        """
+        entries = self.__dict__.get('_cache_entries')
+        return next(reversed(entries.values())) if entries else None
+
+    @_cache.setter
+    def _cache(self, value):
+        entries = self.__dict__.setdefault('_cache_entries', OrderedDict())
+        if value is None:
+            entries.clear()
+            return
+        entries[value[0]] = value
+        entries.move_to_end(value[0])
+        while len(entries) > CACHE_ENTRIES:
+            entries.popitem(last=False)
+
+    def _cached(self, key, seconds):
+        entries = self.__dict__.get('_cache_entries') or {}
+        entry = entries.get(key)
+        if entry is None:
+            return None
+        if not 0 <= monotonic() - entry[1] < seconds:
+            entries.pop(key, None)
+            return None
+        entries.move_to_end(key)
+        return entry[2]
+
     def async_stop(self):
         """Synchronous unload fence; running CPU jobs retain their existing lane."""
         self._stopped = True
         self._cache = None
         self._report_colors = None
+        self._window_cache.clear()
         bucket = self.hass.data.get(DOMAIN, {})
         publisher = bucket.get('energy_statistics')
         if getattr(publisher, 'service', None) is self:
@@ -564,6 +604,69 @@ class EnergyAnalysisService:
         return result
 
     async def async_get_analysis(self, kind, user_id, *, anchor=None, comparison=None, purpose='analysis', _report_window=None, _report_model=False, _report_mode='so_far'):
+        """Share one computation between identical concurrent requests of one user.
+
+        Several cards on one dashboard ask for the same model at once. The
+        first request computes; the others await it and receive their own copy.
+        Every caller still validates the result for itself before publishing.
+        """
+        options = dict(anchor=anchor, comparison=comparison, purpose=purpose, _report_window=_report_window,
+                       _report_model=_report_model, _report_mode=_report_mode)
+        if type(user_id) is not str or _report_window is not None:
+            return await self._async_get_analysis(kind, user_id, **options)
+        clock = self._clock()
+        key = (kind, user_id, anchor, comparison, purpose, _report_model, _report_mode,
+               clock.replace(minute=clock.minute // 5 * 5, second=0, microsecond=0).isoformat())
+        try:
+            hash(key)
+        except TypeError:
+            # Invalid inputs are rejected by the request itself, never shared.
+            return await self._async_get_analysis(kind, user_id, **options)
+        shared = self._inflight.get(key)
+        joined = shared is not None
+        # Admission is taken now, before the first await, by the caller who
+        # starts the computation and by every caller who joins it.
+        self._check_running()
+        if self._pending >= MAX_PENDING_ANALYSES:
+            raise RuntimeError('energy_analysis_busy')
+        self._pending += 1
+        if not joined:
+            started = []
+
+            async def compute():
+                # Hand the reserved slot to the request's own admission; no
+                # await separates the two, so no other request can interleave.
+                started.append(True)
+                self._pending -= 1
+                return await self._async_get_analysis(kind, user_id, **options)
+            task = asyncio.ensure_future(compute())
+            shared = self._inflight[key] = [task, 0]
+
+            def finished(done, key=key, shared=shared):
+                if self._inflight.get(key) is shared:
+                    del self._inflight[key]
+                if not started:
+                    # Cancelled before it ran: release the reserved slot.
+                    self._pending -= 1
+                if not done.cancelled():
+                    done.exception()
+            task.add_done_callback(finished)
+        task = shared[0]
+        shared[1] += 1
+        try:
+            return deepcopy(await asyncio.shield(task))
+        except asyncio.CancelledError:
+            # The last interested caller cancels the computation, as before.
+            if shared[1] == 1 and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            raise
+        finally:
+            shared[1] -= 1
+            if joined:
+                self._pending -= 1
+
+    async def _async_get_analysis(self, kind, user_id, *, anchor=None, comparison=None, purpose='analysis', _report_window=None, _report_model=False, _report_mode='so_far'):
         if not isinstance(purpose, str) or purpose not in ('analysis', 'report_read', 'report_execute'):
             raise ValueError('invalid_analysis_purpose')
         if type(_report_model) is not bool or _report_mode not in ('so_far', 'full'):
@@ -590,6 +693,13 @@ class EnergyAnalysisService:
             raise RuntimeError('energy_analysis_busy')
         self._pending += 1
         lifecycle_token = _begin_first_statistics_snapshot()
+        request = {}
+        # Identical Recorder windows of this request (and settled windows of
+        # the last five minutes of this clock hour) are read once, under the
+        # same source normalization.
+        reads_token = energy_read_cache.begin(self._window_cache, self._clock,
+            lambda: (request.get('context') or {}).get('normalization_signature'),
+            lambda: monotonic())
         try:
             async with self._lock:
                 self._check_running()
@@ -607,6 +717,7 @@ class EnergyAnalysisService:
                     self._capture(kind, anchor, comparison, purpose=purpose,
                         report_model=_report_model, report_mode=_report_mode,
                         actor_signature=self._actor_signature(user_id) if _report_model else None))
+                request['context'] = context
                 if _report_window is not None:
                     # Selection is owned by the validated frozen request, never
                     # by the public comparison argument (rejected above).
@@ -627,17 +738,15 @@ class EnergyAnalysisService:
                 guard = partial(self._guard, context, configuration, user_id)
                 await guard()
                 key = _digest(context)
-                if self._cache is not None:
-                    cached_key, at, cached = self._cache
-                    if cached_key == key and 0 <= monotonic() - at < (60 if _report_model else CACHE_SECONDS):
-                        # Reauthorize first; a live rule can expire inside the 5-minute cutoff.
-                        try:
-                            self._assert_current(cached['context'])
-                        except RuntimeError:
-                            self._cache = None
-                        else:
-                            return deepcopy(cached)
-                    self._cache = None
+                cached = self._cached(key, 60 if _report_model else CACHE_SECONDS)
+                if cached is not None:
+                    # Reauthorize first; a live rule can expire inside the 5-minute cutoff.
+                    try:
+                        self._assert_current(cached['context'])
+                    except RuntimeError:
+                        self._cache = None
+                    else:
+                        return deepcopy(cached)
                 membership = deepcopy(self.registry.capture(
                     [row['stat_consumption'] for row in configuration['consumers']]))
                 if _report_model:
@@ -803,6 +912,7 @@ class EnergyAnalysisService:
             self._cache = None
             raise
         finally:
+            energy_read_cache.end(reads_token)
             _end_first_statistics_snapshot(lifecycle_token)
             self._pending -= 1
 
@@ -945,13 +1055,11 @@ class EnergyAnalysisService:
                 guard = partial(self._guard, context, configuration, user_id)
                 await guard()
                 key = _digest(context)
-                if self._cache is not None:
-                    cached_key, at, cached = self._cache
-                    if cached_key == key and 0 <= monotonic()-at < CACHE_SECONDS:
-                        result = deepcopy(cached)
-                        self._assert_current(context)
-                        return result
-                    self._cache = None
+                cached = self._cached(key, CACHE_SECONDS)
+                if cached is not None:
+                    result = deepcopy(cached)
+                    self._assert_current(context)
+                    return result
                 accumulator = await self._cpu(partial(EnergyAnalysisAccumulator,
                     deepcopy(state['book']), deepcopy(window), deepcopy(context),
                     generated_at=self._clock(), patterns_window=deepcopy(window)), guard)

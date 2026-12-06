@@ -12,6 +12,7 @@ import json
 from .composer import (_mail_text, _energy_grid_import_ids, async_get_energy_metadata,
                        async_get_energy_usage)
 from .energy_measurements import hour_grid, MAX_SOURCES
+from .energy_read_cache import async_reuse
 from .feature_access import feature_access_allowed
 from .energy_registry import build_interval_breakdown
 from .tariff_history import _bounded
@@ -211,11 +212,16 @@ async def async_read_energy_chunk(hass, configuration, start, end, *, guard, inc
     consumers = [{'entity_id': row['stat_consumption'], 'name': row.get('name') or row['stat_consumption']}
                  for row in configuration['consumers']] if include_consumers else []
     ids = list(dict.fromkeys(row['entity_id'] for row in [*sensors, *consumers]))
-    await guard()
-    metadata = await async_get_energy_metadata(hass, ids)
-    await guard()
-    household = await async_get_energy_usage(hass, sensors, start, end, 'hour', metadata=metadata)
-    await guard()
-    measured = await async_get_energy_usage(hass, consumers, start, end, 'hour', metadata=metadata) if consumers else None
-    await guard()
-    return {'grid': household, 'consumers': measured}
+
+    async def read():
+        await guard()
+        metadata = await async_get_energy_metadata(hass, ids)
+        await guard()
+        household = await async_get_energy_usage(hass, sensors, start, end, 'hour', metadata=metadata)
+        await guard()
+        measured = await async_get_energy_usage(hass, consumers, start, end, 'hour', metadata=metadata) if consumers else None
+        await guard()
+        return {'grid': household, 'consumers': measured}
+    # Names are part of the produced rows, so they are part of the reuse key.
+    identity = json.dumps([sensors, consumers], sort_keys=True, default=str, separators=(',', ':'))
+    return await async_reuse('chunk', hass, (identity,), start, end, include_consumers, read, settled=True)

@@ -227,6 +227,8 @@ class EnergyAnalysisServiceTest(unittest.TestCase):
                 for kind, start in [('day', '2026-12-31'), ('week', '2026-12-28'),
                                     ('month', '2026-12-01'), ('year', '2026-01-01')]:
                     h.queries.clear()
+                    # Count this period's own chunks, not windows kept from the previous kind.
+                    h.subject._window_cache.clear()
                     result = await h.subject.async_get_analysis(kind, 'user')
                     self.assertTrue(result['period']['start'].startswith(start))
                     hours = int(result['period']['hours'])
