@@ -12,7 +12,8 @@ D = dict(bg='#111214', card='#1c1c1e', tx='#e5e7eb', tx2='#a1a1aa', tx3='#8b8b93
          cheap='#199e70', exp='#3987e5', d1='#d95926', d2='#9085e9', d3='#d55181', d4='#c98500', other='#6b7280', unmeasured='#4b5563',
          good='#22c55e', warn='#fab219', crit='#f87171', accent='#3987e5', btn='#818cf8', btntx='#0f172a', chip='#26272b')
 L['unm'] = L['unmeasured']; D['unm'] = D['unmeasured']; L['room'] = '#6b7280'; D['room'] = '#8b8b93'
-FONT = "Arial,'Helvetica Neue',Helvetica,sans-serif"
+# Arial is on every mail platform that matters; the stack only needs fallbacks.
+FONT = "Arial,Helvetica,sans-serif"
 
 def css():
     pairs = [('bg', 'background-color', 'bg'), ('card', 'background-color', 'card'), ('chipbg', 'background-color', 'chip'),

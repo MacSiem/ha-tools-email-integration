@@ -82,6 +82,10 @@ _EN_ZONE_MOBILE_CSS = """
 }
 """
 
+# Included sub-meters shown per group in the HTML part; the text part lists all.
+MAX_CHILD_ROWS = 12
+
+
 def _previous_tick(*, legend=False):
     # Actual foreground glyphs follow Gmail's readable-text inversion. A fixed
     # two-pixel glyph fits its line box: oversized clipped text becomes a faint
@@ -112,7 +116,47 @@ def _dt(value, tz):
         return None
 
 
+# A day chart in mail has one bar per clock hour. Finer readings (a 15-minute
+# meter gives 96 points a day) are added up per hour: the same energy, in a
+# message that stays below Gmail's ~102 KB clipping limit.
+MAX_DAY_BARS = 48
+
+
+def _hour_groups(points, tz):
+    groups, order = {}, []
+    for point in points:
+        start = _dt(point.get('start'), tz)
+        if start is None:
+            return points  # Undated points cannot be grouped without guessing.
+        key = start.astimezone(ZoneInfo('UTC')).replace(minute=0, second=0, microsecond=0)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(point)
+    result = []
+    for key in order:
+        rows = groups[key]
+        first = rows[0]
+        merged = {'start': key.astimezone(tz).isoformat(), 'hour': key.astimezone(tz).hour}
+        for field in ('kwh', 'recorded_kwh', 'prev_kwh'):
+            if any(field in row for row in rows):
+                values = [row.get(field) for row in rows]
+                # One missing reading leaves the hour a gap, never a smaller bar.
+                merged[field] = math.fsum(values) if all(_numeric(value) for value in values) else None
+        weights = {}
+        for row in rows:
+            if _numeric(row.get('kwh')):
+                weights[row.get('zone')] = weights.get(row.get('zone'), 0) + row['kwh']
+        merged['zone'] = max(weights, key=weights.get) if weights else first.get('zone')
+        result.append(merged)
+    return result
+
+
 class _View:
+    def day_points(self):
+        points = _items(self.m.get('hourly'))
+        return _hour_groups(points, self.tz) if len(points) > MAX_DAY_BARS else points
+
     def __init__(self, model, language, timezone_name, hour_cycle, date_language):
         self.m = model
         self.lang = 'pl' if str(language).startswith('pl') else 'en'
@@ -362,7 +406,9 @@ class _View:
         unit = ('kWh na dzień' if daily else 'kWh na godzinę') if self.lang == 'pl' else ('kWh per day' if daily else 'kWh per hour')
         previous = self.comparison_label(self.comparisons[0]) if self.comparisons else self.tr('previous')
         text = f'{unit}, kolor = strefa taryfy, kreska = {previous}' if self.lang == 'pl' else f'{unit}, colour = tariff zone, tick = {previous}'
-        points = _items(self.m.get('daily' if daily else 'hourly'))
+        points = _items(self.m.get('daily')) if daily else self.day_points()
+        if not daily and len(points) < len(_items(self.m.get('hourly'))):
+            text += '; odczyty z jednej godziny zsumowane' if self.lang == 'pl' else '; readings within each hour added up'
         if any(not _numeric(point.get(key)) for point in points for key in ('kwh', 'prev_kwh')):
             text += '; luka = brak pomiaru' if self.lang == 'pl' else '; gap = missing reading'
         if not self.complete:
@@ -371,7 +417,7 @@ class _View:
 
     def chart(self):
         daily = self.kind != 'day'
-        points = _items(self.m.get('daily' if daily else 'hourly'))
+        points = _items(self.m.get('daily')) if daily else self.day_points()
         if not points:
             msg = self.tr('chart_missing') if daily else self.tr('no_data')
             self.lines.append(msg)
@@ -511,7 +557,11 @@ class _View:
         rows = []
         expanded = [(row, included) for parent in items for row, included in
                     [(parent, False)] + [(child, True) for child in _items(parent.get('children'))]]
-        for i, included in expanded:
+        shown_children = 0
+        for position, (i, included) in enumerate(expanded):
+            shown_children = shown_children + 1 if included else 0
+            hidden = included and shown_children > MAX_CHILD_ROWS
+            widths = position == 0
             blocked = self.double and self.is_unmeasured(i)
             cls = 'unm' if self.is_unmeasured(i) else 'room' if rooms else i.get('color') if i.get('color') in ('d1', 'd2', 'd3', 'd4', 'other') else 'other'
             value = i.get('kwh')
@@ -535,14 +585,23 @@ class _View:
                 name += ' ' + count_label
                 name_html += f' <span class="tx2" style="font:400 12px/16px {FONT};color:{L["tx2"]}">{E(count_label)}</span>'
             values = [self.tr('double') if blocked else self.energy(value), '—' if blocked else self.share(i.get('share')), '—' if blocked else self.money(i.get('cost'))]
-            cells = f'<td class="tx bd rank-name" style="width:34%;padding:8px 8px 8px 0;border-top:1px solid {L["bd"]};font:400 14px/20px {FONT};color:{L["tx"]}">{name_html}</td><td class="bd bar" style="width:24%;padding:8px 8px 8px 0;border-top:1px solid {L["bd"]}">{bar}</td>'
+            # Fixed table layout takes column widths from the first row only.
+            cells = f'<td class="tx bd rank-name" style="{"width:34%;" if widths else ""}padding:8px 8px 8px 0;border-top:1px solid {L["bd"]};font:400 14px/20px {FONT};color:{L["tx"]}">{name_html}</td><td class="bd bar" style="{"width:24%;" if widths else ""}padding:8px 8px 8px 0;border-top:1px solid {L["bd"]}">{bar}</td>'
             for idx, (value, width_, extra, weight) in enumerate(zip(values, (18, 9, 15), (' rank-value', ' hm', ' rank-cost'), (700, 400, 400))):
                 text_color = 'tx2' if idx == 1 else 'tx'
                 padding = '8px 0' if idx == 0 else '8px 0 8px 8px'
                 size = 12 if idx == 1 else 14
                 nowrap = ';white-space:nowrap' if idx != 1 else ''
-                cells += f'<td class="{text_color} bd{extra}" align="right" style="width:{width_}%;padding:{padding};border-top:1px solid {L["bd"]};font:{weight} {size}px/20px {FONT};color:{L[text_color]}{nowrap}">{E(value)}</td>'
-            rows.append(('<tr data-energy-included="true">' if included else '<tr>') + cells + '</tr>')
+                cells += f'<td class="{text_color} bd{extra}" align="right" style="{f"width:{width_}%;" if widths else ""}padding:{padding};border-top:1px solid {L["bd"]};font:{weight} {size}px/20px {FONT};color:{L[text_color]}{nowrap}">{E(value)}</td>'
+            if not hidden:
+                rows.append(('<tr data-energy-included="true">' if included else '<tr>') + cells + '</tr>')
+            elif position + 1 == len(expanded) or not expanded[position + 1][1]:
+                # Long sub-meter lists keep the mail under Gmail's clipping size:
+                # the HTML says how many more there are, the text part lists them.
+                more = shown_children - MAX_CHILD_ROWS
+                note = (f'↳ +{more} {"więcej" if self.lang == "pl" else "more"} ({self.tr("included")}) · '
+                        + ('pełna lista w wersji tekstowej' if self.lang == 'pl' else 'full list in the plain-text version'))
+                rows.append(f'<tr data-energy-included-more="{more}"><td colspan="5" class="tx2 bd" style="padding:8px 0;border-top:1px solid {L["bd"]};font:400 12px/16px {FONT};color:{L["tx2"]}">{E(note)}</td></tr>')
             if included:
                 self.lines.append(f'  {name}: {self.energy(i.get("kwh"))}' + (f' · {self.money(i.get("cost"))}' if _numeric(i.get('cost')) else ''))
             else:
@@ -657,6 +716,13 @@ def render(model, *, language, timezone_name, hour_cycle, date_language=None, ex
     first = v.comparisons[0] if v.comparisons else {}
     change = v.change(first)
     comparison = f'{change} vs {v.comparison_label(first)}' if change else ''
+    # A common-measurement comparison has its own current total. When it reads
+    # differently from the headline value, name the base the percentage uses.
+    basis = first.get('compared_current_kwh')
+    if (change and first.get('comparison_scope') == 'common_measurements' and _numeric(basis)
+            and v.energy(basis, 'tile') != v.energy(available, 'tile')):
+        comparison += (f' ({"wspólne pomiary" if v.lang == "pl" else "common measurements"}: '
+                       f'{v.energy(basis, "tile")})')
     cheap = next((z for z in v.zones if z.get('classification') == 'cheap' or
         'classification' not in z and z.get('id') == 'cheap'), None)
     if cheap is None:
@@ -678,15 +744,26 @@ def render(model, *, language, timezone_name, hour_cycle, date_language=None, ex
     # If no readings exist, give the recipient a useful natural fallback.
     subject_summary = summary if _numeric(available) else v.tr('no_data')
     subject = f'{v.tr("energy")}: {v.subject_label()} — {subject_summary}' + (f' ({change})' if change else '')
+    if v.complete and _numeric(cheap.get('share')):
+        zone_tile = kpi_cell(zone_label, v.n(_pct_ratio(cheap.get('share')), 0), '%', v.energy(cheap.get('kwh')))
+        zone_line = f'{zone_label}: {v.share(cheap.get("share"))} · {v.energy(cheap.get("kwh"))}'
+    elif _numeric(cheap.get('kwh')):
+        # No share to show (one zone or an incomplete period): the zone's own
+        # energy is the tile value instead of an empty dash.
+        zone_tile = kpi_cell(zone_label, v.n(cheap['kwh']), 'kWh', '')
+        zone_line = f'{zone_label}: {v.energy(cheap.get("kwh"))}'
+    else:
+        zone_tile = kpi_cell(zone_label, '—', '', v.energy(cheap.get('kwh')))
+        zone_line = f'{zone_label}: {v.share(cheap.get("share"))} · {v.energy(cheap.get("kwh"))}'
     kpis = (kpi_cell(partial_label, v.n(available), 'kWh', comparison, 'warn' if _numeric(first.get('delta_kwh')) and first['delta_kwh'] > 0 and change else 'good' if change else 'tx2')
             + '<td class="kpigap" style="width:2%"></td>'
             + kpi_cell(('Koszt znanych odczytów' if v.lang == 'pl' else 'Known readings cost') if not v.complete else v.tr('usage'), v.n(available_cost, 2), 'zł' if v.lang == 'pl' and v.currency == 'PLN' else str(v.currency or ''), '' if not v.complete else v.rate(v.totals.get('effective_rate')))
             + '<td class="kpigap" style="width:2%"></td>'
-            + kpi_cell(zone_label, v.n(_pct_ratio(cheap.get('share')), 0) if v.complete else '—', '%' if v.complete and _numeric(cheap.get('share')) else '', v.energy(cheap.get('kwh'))))
+            + zone_tile)
     v.lines = [title, f'{report_label} · {subtitle}', '', summary]
     if comparison:
         v.lines.append(comparison)
-    v.lines.append(f'{zone_label}: {v.share(cheap.get("share"))} · {v.energy(cheap.get("kwh"))}')
+    v.lines.append(zone_line)
     recorded_note = ''
     recorded = v.totals.get('recorded_import_kwh')
     if not v.complete and _numeric(recorded):
