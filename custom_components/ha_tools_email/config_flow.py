@@ -99,7 +99,8 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
                 password = new_password
             else:
                 password = current_password
-            if not password and not errors:
+            # A login is optional (a relay on the local network); a username needs a password.
+            if str(user_input.get("username", "") or "").strip() and not password and not errors:
                 errors["password"] = "password_required"
 
             cfg = {
@@ -165,7 +166,7 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
                 vol.Required("encryption", default=current.get("encryption", "starttls")): selector.SelectSelector(
                     selector.SelectSelectorConfig(options=list(VALID_ENCRYPTION), translation_key="encryption")
                 ),
-                vol.Required("username", default=current.get("username", "")): selector.TextSelector(),
+                vol.Optional("username", default=current.get("username", "")): selector.TextSelector(),
                 vol.Optional("password"): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 ),

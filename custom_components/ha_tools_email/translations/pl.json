@@ -28,6 +28,7 @@
           "send_test": "Wyślij testowy email przed zapisem"
         },
         "data_description": {
+          "username": "Zostaw puste dla serwera, który przyjmuje pocztę bez logowania (bez AUTH); hasło nie jest wtedy potrzebne.",
           "default_recipient": "Adresy oddzielone przecinkami. Używane, gdy raport lub akcja nie wskazuje odbiorcy.",
           "send_test": "Po włączeniu tej opcji ustawienia zostaną zapisane dopiero po przyjęciu testowego e-maila przez serwer. Wyłączona opcja oznacza zapis bez wysyłania testu."
         }
@@ -39,7 +40,7 @@
       "invalid_config": "Ustawienia są niekompletne.",
       "invalid_email": "Podaj poprawny adres e-mail.",
       "unknown_secret": "W secrets.yaml nie ma klucza o tej nazwie.",
-      "password_required": "Podaj hasło albo klucz z secrets.yaml.",
+      "password_required": "Podaj hasło albo klucz z secrets.yaml albo zostaw pustą nazwę użytkownika.",
       "unknown": "Nieoczekiwany błąd. Sprawdź log Home Assistanta.",
       "save_failed": "Nie udało się potwierdzić zapisu ustawień. Sprawdź zapis danych i zapisz ponownie.",
       "save_failed_after_test": "Serwer SMTP przyjął testowy email, ale ustawień nie udało się zapisać. Sprawdź zapis danych; test nie jest ponawiany automatycznie."
@@ -239,7 +240,7 @@
         },
         "username": {
           "name": "Nazwa użytkownika",
-          "description": "Login do serwera SMTP."
+          "description": "Login do serwera SMTP. Zostaw puste dla serwera, który przyjmuje pocztę bez logowania."
         },
         "password_secret": {
           "name": "Sekret z hasłem",

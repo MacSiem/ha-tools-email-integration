@@ -17,6 +17,7 @@ from .composer import (async_build_energy_report_payload, async_build_report_pay
 from .scheduler import (async_reload_schedules, async_send_now, calculate_next_fire,
                         calendar_report_window, effective_schedule_timezone, fire_period_key,
                         normalize_schedule_calendar, async_resolve_manual_period)
+from .smtp import smtp_is_configured
 from .storage import EmailStorage, TariffRevisionConflict, FeatureAccessRevisionConflict
 from .feature_access import default_feature_access, effective_feature_capabilities, feature_access_allowed
 from .report_status import MAX_STATUS_SCHEDULES, PURPOSE_FEATURES
@@ -45,9 +46,7 @@ async def _safe_smtp_config(hass: HomeAssistant) -> dict[str, Any]:
         "encryption": cfg.get("encryption", "starttls"),
         "default_recipient": cfg.get("default_recipient", ""),
         "uses_secret": str(raw_password).startswith("!secret "),
-        "smtp_configured": bool(
-            cfg.get("server") and cfg.get("username") and raw_password
-        ),
+        "smtp_configured": smtp_is_configured(cfg),
     }
 
 

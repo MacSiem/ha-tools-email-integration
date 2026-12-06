@@ -28,6 +28,7 @@
           "send_test": "Send a test email before saving"
         },
         "data_description": {
+          "username": "Leave empty for a server that accepts mail without a login (no AUTH); a password is then not needed.",
           "default_recipient": "Comma-separated. Used when a report or action has no recipient.",
           "send_test": "If enabled, settings are saved only after the server accepts the test email. With this option off, no test email is sent."
         }
@@ -39,7 +40,7 @@
       "invalid_config": "The settings are incomplete.",
       "invalid_email": "Enter a valid email address.",
       "unknown_secret": "secrets.yaml has no key with this name.",
-      "password_required": "Enter a password or a secrets.yaml key.",
+      "password_required": "Enter a password or a secrets.yaml key, or leave the username empty.",
       "unknown": "Unexpected error. Check the Home Assistant log.",
       "save_failed": "Could not confirm saved settings. Check storage and save again.",
       "save_failed_after_test": "The test email was accepted by SMTP, but settings could not be saved. Check storage; the test is not repeated automatically."
@@ -239,7 +240,7 @@
         },
         "username": {
           "name": "Username",
-          "description": "SMTP login user name."
+          "description": "SMTP login user name. Leave empty for a server that accepts mail without a login."
         },
         "password_secret": {
           "name": "Password secret",

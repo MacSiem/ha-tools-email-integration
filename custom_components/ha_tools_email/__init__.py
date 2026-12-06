@@ -8,8 +8,6 @@ import inspect
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from pathlib import Path
 
 import voluptuous as vol
@@ -25,6 +23,7 @@ from homeassistant.exceptions import ServiceValidationError, Unauthorized, Unkno
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.util import dt as dt_util
 from homeassistant.util.ssl import client_context
 
 from .const import (
@@ -41,7 +40,7 @@ from .const import (
 )
 from .composer import _mail_text
 from .scheduler import async_start_scheduler, async_stop_scheduler, async_reload_schedules
-from .smtp import open_smtp_connection
+from .smtp import build_message, deliver, open_smtp_connection, smtp_is_configured
 from .history import PartialSMTPAcceptance, async_dispatch_attempt
 from .storage import EmailStorage
 from .websocket_api import async_register_commands
@@ -100,15 +99,19 @@ def _list_secrets(hass: HomeAssistant) -> list[str]:
 
 
 def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str, html: str | None = None) -> None:
-    """Send email via SMTP using provided config."""
-    server = cfg.get("server", "")
+    """Send email via SMTP using provided config.
+
+    A login is optional: with an empty username the message is sent without
+    AUTH (a relay that trusts the network), over plain, STARTTLS or SSL.
+    """
+    server = str(cfg.get("server", "") or "").strip()
     port = int(cfg.get("port", 587))
-    username = cfg.get("username", "")
-    password = _resolve_secret(hass, cfg.get("password", ""))
-    sender = cfg.get("sender", "") or username
+    username = str(cfg.get("username", "") or "").strip()
+    password = _resolve_secret(hass, cfg.get("password", "")) if username else ""
+    sender = str(cfg.get("sender", "") or "").strip() or username
     encryption = cfg.get("encryption", "starttls")
 
-    if not server or not username or not password:
+    if not smtp_is_configured({"server": server, "username": username, "password": password, "sender": sender}):
         raise ValueError(f"SMTP not configured — open {SETTINGS_HINT}")
 
     # Parse recipients
@@ -116,18 +119,8 @@ def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str
     if not recipients:
         raise ValueError("No valid recipients")
 
-    # Build message
-    msg = MIMEMultipart("alternative")
-    msg["From"] = sender
-    msg["To"] = ", ".join(recipients)
-    msg["Subject"] = _mail_text(subject)
-
-    # Always attach plain text
-    msg.attach(MIMEText(_mail_text(body), "plain", "utf-8"))
-
-    # Attach HTML if provided
-    if html:
-        msg.attach(MIMEText(_mail_text(html), "html", "utf-8"))
+    # Date in Home Assistant's time zone and a unique Message-ID on the sender's domain.
+    msg = build_message(sender, recipients, subject, body, html, now=dt_util.now(), text=_mail_text)
 
     # Connect and send
     _LOGGER.debug("Connecting to configured SMTP server (encryption=%s)", encryption)
@@ -135,8 +128,7 @@ def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str
     smtp = open_smtp_connection(server, port, encryption, client_context())
 
     try:
-        smtp.login(username, password)
-        refused = smtp.sendmail(sender, recipients, msg.as_string())
+        refused = deliver(smtp, username, password, sender, recipients, msg.as_string())
         if refused:
             raise PartialSMTPAcceptance("SMTP refused one or more recipients; some may already have been accepted")
         _LOGGER.info("SMTP accepted the HA Tools Email message for %d recipient(s)", len(recipients))
@@ -149,14 +141,12 @@ def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str
 
 def build_test_message(cfg: dict) -> tuple[str, str, str, str]:
     """Return (recipient, subject, body, html) for an SMTP test message."""
-    from datetime import datetime
-
     to = (
         cfg.get("default_recipient", "")
         or cfg.get("sender", "")
         or cfg.get("username", "")
     )
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = dt_util.now().strftime("%Y-%m-%d %H:%M:%S %Z")
     subject = f"\u2705 HA Tools \u2014 SMTP Test ({now})"
     body = f"SMTP is configured correctly.\nServer: {cfg.get('server')}:{cfg.get('port')}\nTime: {now}"
     html = (
@@ -422,9 +412,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             "encryption": cfg.get("encryption", SMTP_DEFAULTS["encryption"]),
             "default_recipient": cfg.get("default_recipient", ""),
             "uses_secret": raw_pwd.startswith("!secret "),
-            "configured": bool(
-                cfg.get("server") and cfg.get("username") and raw_pwd
-            ),
+            "configured": smtp_is_configured(cfg),
         }
 
     async def handle_list_secrets(call: ServiceCall) -> ServiceResponse:
@@ -498,7 +486,8 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         schema=vol.Schema({
             vol.Required("server"): cv.string,
             vol.Required("port"): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-            vol.Required("username"): cv.string,
+            # Empty for a relay that accepts mail without a login.
+            vol.Optional("username", default=""): cv.string,
             # Accepted only to return a clear error; never stored.
             vol.Optional("password"): cv.string,
             vol.Optional(CONF_PASSWORD_SECRET): cv.string,

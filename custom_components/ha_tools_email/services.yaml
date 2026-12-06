@@ -38,7 +38,7 @@ save_config:
           min: 1
           max: 65535
     username:
-      required: true
+      required: false
       selector:
         text:
     password_secret:
