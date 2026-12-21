@@ -1,0 +1,42 @@
+{
+  "root": "/private/tmp/claude-501/s/313991504018/scratchpad/shots/render/ha-tools-email-integration-v2.5.0",
+  "out": "/Volumes/Samsung_SSD/dev/repos/ha-tools-email-integration-shots-20261221/docs/screenshots/marketing",
+  "dpr": 2,
+  "shots": [
+    {
+      "file": "01-energy-daily-light.png",
+      "url": "/docs/screenshots/marketing/harness.html?mail=energy-day&theme=light",
+      "width": 640,
+      "selector": "#view",
+      "wait": 1200,
+      "colorScheme": "light",
+      "maxHeight": 855
+    },
+    {
+      "file": "02-energy-weekly-light.png",
+      "url": "/docs/screenshots/marketing/harness.html?mail=energy-week&theme=light",
+      "width": 640,
+      "selector": "#view",
+      "wait": 1200,
+      "colorScheme": "light",
+      "maxHeight": 1100
+    },
+    {
+      "file": "03-log-digest-dark.png",
+      "url": "/docs/screenshots/marketing/harness.html?mail=log-digest&theme=dark",
+      "width": 640,
+      "selector": "#view",
+      "wait": 1200,
+      "colorScheme": "dark",
+      "maxHeight": 1015
+    },
+    {
+      "file": "04-energy-costs-light.png",
+      "url": "/docs/screenshots/marketing/harness.html?mail=energy-day&theme=light&from=Rooms",
+      "width": 640,
+      "selector": "#view",
+      "wait": 1200,
+      "colorScheme": "light"
+    }
+  ]
+}
