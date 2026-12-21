@@ -2,6 +2,16 @@
 
 ![HA Tools Email — energy reports in Home Assistant with optional email delivery](banner.png)
 
+
+<!-- marketing-gallery -->
+<p align="center">
+  <a href="docs/screenshots/marketing/showcase-01.jpg"><img src="docs/screenshots/marketing/showcase-01-800.jpg" alt="A daily energy report" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-02.jpg"><img src="docs/screenshots/marketing/showcase-02-800.jpg" alt="Week over week" width="400"></a><br>
+  <a href="docs/screenshots/marketing/showcase-03.jpg"><img src="docs/screenshots/marketing/showcase-03-800.jpg" alt="A digest of your logs" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-04.jpg"><img src="docs/screenshots/marketing/showcase-04-800.jpg" alt="Costs you can check" width="400"></a>
+</p>
+<!-- /marketing-gallery -->
+
 Energy analysis, reports and optional email delivery for Home Assistant. Read energy reports inside HA without SMTP. Configure SMTP when you want to send mail or enable a mail schedule. Existing HA Tools service calls and server-side log digests remain supported.
 
 Log Digest keeps 33 days of local aggregate warning and error counts and marks gaps in observation. Details from the current Home Assistant log are shown separately. Polish and English report text follows the recipient presentation settings.
