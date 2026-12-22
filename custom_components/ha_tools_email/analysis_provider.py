@@ -209,8 +209,9 @@ async def async_read_energy_chunk(hass, configuration, start, end, *, guard, inc
         raise ValueError('analysis_chunk_too_large')
     configuration = deepcopy(configuration)
     sensors = configuration['grid_sensors']
-    consumers = [{'entity_id': row['stat_consumption'], 'name': row.get('name') or row['stat_consumption']}
-                 for row in configuration['consumers']] if include_consumers else []
+    configured = [{'entity_id': row['stat_consumption'], 'name': row.get('name') or row['stat_consumption']}
+                  for row in configuration['consumers']]
+    consumers = configured if include_consumers else []
     ids = list(dict.fromkeys(row['entity_id'] for row in [*sensors, *consumers]))
 
     async def read():
@@ -223,5 +224,9 @@ async def async_read_energy_chunk(hass, configuration, start, end, *, guard, inc
         await guard()
         return {'grid': household, 'consumers': measured}
     # Names are part of the produced rows, so they are part of the reuse key.
-    identity = json.dumps([sensors, consumers], sort_keys=True, default=str, separators=(',', ':'))
-    return await async_reuse('chunk', hass, (identity,), start, end, include_consumers, read, settled=True)
+    def identity(devices):
+        return (json.dumps([sensors, devices], sort_keys=True, default=str, separators=(',', ':')),)
+    # The household rows of a full read are the same as those of a grid-only read.
+    wider = None if include_consumers else (identity(configured), True, lambda chunk: {**chunk, 'consumers': None})
+    return await async_reuse('chunk', hass, identity(consumers), start, end, include_consumers, read,
+                             settled=True, wider=wider)

@@ -203,6 +203,22 @@ def short_projection(values, configuration, tariff, start, end, source_first=Non
             for row in configuration['consumers']}}
 
 
+def _price_recorded_hours(projection, tariff):
+    """Cost of each hour's recorded subtotal; a year is thousands of lookups."""
+    rates = HistoricalTariffRates(tariff)
+
+    def stamp(value):
+        return datetime.fromtimestamp(value / 1000, UTC) if isinstance(value, (int, float)) else datetime.fromisoformat(value)
+    for row in projection['hours']:
+        value = row.get('recorded_kwh')
+        if value is None:
+            continue
+        rate = rates.resolve_interval(stamp(row['from']).isoformat(), stamp(row['to']).isoformat())
+        if rate and rate.get('available') and (rate.get('currency'), rate.get('price_basis')) == (projection.get('currency'), projection.get('price_basis')):
+            amount = calculate_energy_amounts(Decimal(str(value)), rate['energy_rate'], rate['variable_rate'], rate['rate_semantics'])['usage_cost']
+            row['recorded_cost'] = str(amount) if amount is not None else None
+
+
 async def _report_pair(service, configuration, current, baseline, kind, zone, guard):
     """Stream the same validated source-hour intersection used by analysis."""
     from .energy_comparison_stream import PairedComparisonAccumulator
@@ -296,17 +312,7 @@ async def async_collect_inputs(service, configuration, period, context, accumula
     # Price the recorded subtotal using the same historical tariff engine.
     # Native HA costs are independent meter facts and cannot be allocated to a subtotal.
     if active and native is None:
-        rates = HistoricalTariffRates(active)
-        for row in projection['hours']:
-            value = row.get('recorded_kwh')
-            if value is None:
-                continue
-            def stamp(v):
-                return datetime.fromtimestamp(v / 1000, UTC) if isinstance(v, (int, float)) else datetime.fromisoformat(v)
-            rate = rates.resolve_interval(stamp(row['from']).isoformat(), stamp(row['to']).isoformat())
-            if rate and rate.get('available') and (rate.get('currency'), rate.get('price_basis')) == (projection.get('currency'), projection.get('price_basis')):
-                amount = calculate_energy_amounts(Decimal(str(value)), rate['energy_rate'], rate['variable_rate'], rate['rate_semantics'])['usage_cost']
-                row['recorded_cost'] = str(amount) if amount is not None else None
+        await service._cpu(partial(_price_recorded_hours, projection, active), guard)
     if native is not None:
         facts = await service._cpu(native.report_hours, guard)
         by_start = {row['from']: row for row in facts['hours']}
@@ -382,14 +388,14 @@ async def async_collect_inputs(service, configuration, period, context, accumula
                 quantity = str(sum((Decimal(value) for value in values), Decimal(0))) if all(v is not None for v in values) else None
                 hours.append({'from': b.isoformat(), 'to': target_end.isoformat(), 'kwh': quantity})
             baseline['end'] = target_end.isoformat()
-            fact = baseline_fact(baseline, hours, scope)
+            fact = await service._cpu(partial(baseline_fact, baseline, hours, scope), guard)
             baseline_cache[cache_key] = fact
             rows.append(fact)
         if key == 'previous' and rows:
             # Comparison totals keep the matched measured window. Chart ghosts
             # additionally use actual remaining hourly facts of that prior period.
             baseline = plan['baseline_periods'][0]
-            prior = deepcopy(rows[0]['hours'])
+            prior = await service._cpu(partial(deepcopy, rows[0]['hours']), guard)
             cursor = datetime.fromisoformat(rows[0]['period']['end'])
             limit = datetime.fromisoformat(baseline['calendar_end'])
             if cursor.minute or cursor.second or cursor.microsecond:

@@ -107,6 +107,12 @@ def _finish(accumulator, context, provenance, comparisons=None, baseline_accumul
     return result
 
 
+def _seal(result):
+    """Identity of the final result, and the copy kept for the next request."""
+    identity = _digest({key: value for key, value in result.items() if key != 'snapshot_id'})
+    return identity, deepcopy({**result, 'snapshot_id': identity})
+
+
 def _finish_native(snapshot, accumulator, configuration, states, observed_at):
     result = deepcopy(snapshot)
     result['native_pricing'] = accumulator.finish()
@@ -167,6 +173,8 @@ class EnergyAnalysisService:
         self._native_metadata = {}
         self._native_states = {}
         self._update_subscriptions = set()
+        self._configuration_memo = None
+        self._model_periods_memo = None
 
     @property
     def _cache(self):
@@ -228,9 +236,33 @@ class EnergyAnalysisService:
             raise RuntimeError('energy_snapshot_unloaded')
 
     def _configuration(self):
-        return capture_energy_configuration(self._manager.data or {},
-            currency=getattr(self.hass.config, 'currency', None),
-            cost_sensors=self.hass.data.get('energy', {}).get('cost_sensors', {}))
+        """Current Energy configuration, detached; callers only read it.
+
+        A year's report checks it thousands of times. The full capture runs
+        again only when the preferences, currency or cost sensors differ.
+        """
+        preferences = self._manager.data or {}
+        currency = getattr(self.hass.config, 'currency', None)
+        cost_sensors = self.hass.data.get('energy', {}).get('cost_sensors', {})
+        try:
+            key = json.dumps([preferences, currency, cost_sensors], allow_nan=False)
+        except (TypeError, ValueError, RecursionError):
+            key = None  # The capture itself decides about malformed input.
+        memo = self._configuration_memo
+        if key is not None and memo is not None and memo[0] == key:
+            return memo[1]
+        result = capture_energy_configuration(preferences, currency=currency, cost_sensors=cost_sensors)
+        self._configuration_memo = None if key is None else (key, result)
+        return result
+
+    def _model_periods(self, kind, now, zone, anchor):
+        """Calendar windows of one frozen report clock; callers only read them."""
+        from .energy_inputs import resolve_model_periods
+        key = (kind, now, zone, anchor)
+        memo = self._model_periods_memo
+        if memo is None or memo[0] != key:
+            memo = self._model_periods_memo = (key, resolve_model_periods(kind, now, zone, anchor=anchor))
+        return memo[1]
 
     def _capture(self, kind, anchor=None, comparison=None, *, purpose='analysis', report_model=False, report_mode='so_far', actor_signature=None, report_clock_at=None):
         # Server-owned purpose; never accept a client-selected feature gate.
@@ -242,10 +274,9 @@ class EnergyAnalysisService:
             raise ValueError('energy_analysis_unavailable')
         zone = self.hass.config.time_zone
         if report_model:
-            from .energy_inputs import resolve_model_periods
             now = (report_clock_at or self._clock()).astimezone(timezone.utc)
             now = now.replace(minute=now.minute // 5 * 5, second=0, microsecond=0)
-            resolved = resolve_model_periods(kind,now,zone,anchor=anchor)
+            resolved = self._model_periods(kind, now, zone, anchor)
         else:
             resolved = resolve_analysis_periods(kind, self._clock(), zone, anchor=anchor)
         if resolved['status'] != 'ready':
@@ -603,6 +634,11 @@ class EnergyAnalysisService:
         await guard()
         return result
 
+    async def _async_detach(self, value):
+        """Own copy of a possibly large result, made outside the event loop."""
+        executor = getattr(self.hass, 'async_add_executor_job', None)
+        return deepcopy(value) if executor is None else await executor(deepcopy, value)
+
     async def async_get_analysis(self, kind, user_id, *, anchor=None, comparison=None, purpose='analysis', _report_window=None, _report_model=False, _report_mode='so_far'):
         """Share one computation between identical concurrent requests of one user.
 
@@ -640,7 +676,7 @@ class EnergyAnalysisService:
                 self._pending -= 1
                 return await self._async_get_analysis(kind, user_id, **options)
             task = asyncio.ensure_future(compute())
-            shared = self._inflight[key] = [task, 0]
+            shared = self._inflight[key] = [task, 0, 0]
 
             def finished(done, key=key, shared=shared):
                 if self._inflight.get(key) is shared:
@@ -653,8 +689,11 @@ class EnergyAnalysisService:
             task.add_done_callback(finished)
         task = shared[0]
         shared[1] += 1
+        shared[2] += 1
         try:
-            return deepcopy(await asyncio.shield(task))
+            result = await asyncio.shield(task)
+            # Nobody can join a finished request, so a sole caller owns the result.
+            return result if shared[2] == 1 else await self._async_detach(result)
         except asyncio.CancelledError:
             # The last interested caller cancels the computation, as before.
             if shared[1] == 1 and not task.done():
@@ -743,10 +782,13 @@ class EnergyAnalysisService:
                     # Reauthorize first; a live rule can expire inside the 5-minute cutoff.
                     try:
                         self._assert_current(cached['context'])
+                        copied = await self._cpu(partial(deepcopy, cached), guard)
+                        self._assert_current(copied['context'])
                     except RuntimeError:
                         self._cache = None
+                        self._assert_current(context)
                     else:
-                        return deepcopy(cached)
+                        return copied
                 membership = deepcopy(self.registry.capture(
                     [row['stat_consumption'] for row in configuration['consumers']]))
                 if _report_model:
@@ -902,11 +944,12 @@ class EnergyAnalysisService:
                         native=cost if context.get('native_access') else None)
                     result['report_model']['configuration_facts'] = deepcopy(result['configuration_facts'])
                     result['context'] = deepcopy(context)
-                result['snapshot_id'] = _digest({k: v for k, v in result.items() if k != 'snapshot_id'})
+                # A year's model is megabytes: identify and copy it off the loop.
+                result['snapshot_id'], kept = await self._cpu(partial(_seal, result), guard)
                 # No await between this final check, caching and return.
                 self._assert_current(context)
-                self._cache = (key, monotonic(), deepcopy(result))
-                return deepcopy(result)
+                self._cache = (key, monotonic(), kept)
+                return result
         except BaseException:
             # Fail closed; a revoked request cannot leave a previous cached DTO.
             self._cache = None

@@ -298,9 +298,9 @@ def _bounds(version):
                  for k in ('valid_from', 'valid_to'))
 
 
-def _version_at(versions, stamp):
-    for version in versions:
-        start, end = _bounds(version)
+def _version_at(versions, stamp, bounds=None):
+    """Version valid at stamp; bounds are its precomputed ``_bounds`` pairs."""
+    for version, (start, end) in zip(versions, bounds or map(_bounds, versions)):
         # An unknown migrated start is provenance, never permission to price
         # invented history. Caller must date that baseline before v2 valuation.
         if start is not None and start <= stamp and (end is None or stamp < end):
@@ -478,7 +478,8 @@ def _fees(versions, start, end):
     known = dict.fromkeys(totals, True)
     parts, identities = [], set()
     total_known = True
-    boundaries = {bound for version in versions for bound in _bounds(version) if bound is not None}
+    bounds = [_bounds(version) for version in versions]
+    boundaries = {bound for pair in bounds for bound in pair if bound is not None}
     while True:
         a = int(_midnight(day, zone).timestamp() * 1000)
         b = int(_midnight(day + timedelta(days=1), zone).timestamp() * 1000)
@@ -487,7 +488,7 @@ def _fees(versions, start, end):
         low, high = max(start, a), min(end, b)
         cuts = sorted({low, high} | {value for value in boundaries if low < value < high}) if low < high else []
         for segment_start, segment_end in zip(cuts, cuts[1:]):
-            v = _version_at(versions, segment_start)
+            v = _version_at(versions, segment_start, bounds)
             fraction = Decimal(segment_end - segment_start) / Decimal(b - a)
             weight = fraction / Decimal(monthrange(day.year, day.month)[1])
             values = dict.fromkeys(totals)
@@ -527,6 +528,7 @@ def _price(tariff, rows, coverage, fingerprint, *, include_report_projection=Fal
     usage_known = True
     measurement_complete = bool(rows) and coverage.get('complete', True) is True
     models = {v['id']: EnergyTariff(v['profile']) for v in versions}
+    bounds = [_bounds(v) for v in versions]
     for index, row in enumerate(rows):
         a, b = _stamp(row.get('from')), _stamp(row.get('to'))
         valid = a is not None and b is not None and 0 < b - a <= 86400000 and _finite(row.get('kwh')) and 0 <= row['kwh'] <= 1e12 and row.get('unit', 'kWh') == 'kWh'
@@ -537,8 +539,8 @@ def _price(tariff, rows, coverage, fingerprint, *, include_report_projection=Fal
         if valid:
             ordered.append((a, b))
             kwh += _decimal(row['kwh'])
-            v = _version_at(versions, a)
-            last = _version_at(versions, b - 1)
+            v = _version_at(versions, a, bounds)
+            last = _version_at(versions, b - 1, bounds)
             if v is None:
                 result['reason'] = 'unknown_historical_version'
             elif last is None or last['id'] != v['id']:

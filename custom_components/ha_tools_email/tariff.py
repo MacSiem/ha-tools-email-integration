@@ -9,10 +9,13 @@ from bisect import bisect_right
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 import json
-from math import isfinite, floor
+from math import isfinite
 import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+# Compiled day selections kept per tariff model: a year and its comparison.
+MAX_CACHED_DAYS = 1024
 
 
 class TariffValidationError(ValueError):
@@ -172,6 +175,11 @@ class EnergyTariff:
         self.valid = not self.errors
         self._starts = [r['from'] for r in self.dynamic or []] if self.valid else []
         self._boundaries = sorted({t for r in self.dynamic or [] for t in (r['from'], r['to']) if t is not None})
+        # Local minutes at which a rule (or, at midnight, a date) can change the
+        # selected zone. Between two neighbours the selection is constant.
+        self._breaks = sorted({0} | {minute % 1440 for rule in self.rules + self.exceptions
+                                     for interval in rule['intervals'] for minute in interval})
+        self._days = {}
 
     def _fail(self, path, reason):
         self.errors.append({'path': path, 'reason': reason})
@@ -281,16 +289,64 @@ class EnergyTariff:
             index = bisect_right(self._starts, stamp) - 1
             price = self.dynamic[index] if index >= 0 else None
             return dict(available=True, **price, date=day) if price and stamp < price['to'] else self._unavailable('missing_rate')
+        zone = self._zone_at(day, minute)
+        return dict(available=True, **self.zones[zone], date=day) if zone in self.zones else self._unavailable(
+            zone[0] if type(zone) is tuple else 'missing_rate')
+
+    def _select(self, day, minute):
+        """Selected zone ID (None without one), or a one-item tuple with a reason."""
         special = [r for r in self.exceptions if self._matches(r, day, minute)]
         candidates = special or [r for r in self.rules if self._matches(r, day, minute)]
-        zone = self.default
-        if candidates:
-            priority = max(r['priority'] for r in candidates)
-            ids = {r['zone'] for r in candidates if r['priority'] == priority}
-            if len(ids) != 1:
-                return self._unavailable('ambiguous_rules')
-            zone = next(iter(ids))
-        return dict(available=True, **self.zones[zone], date=day) if zone in self.zones else self._unavailable('missing_rate')
+        if not candidates:
+            return self.default
+        priority = max(r['priority'] for r in candidates)
+        ids = {r['zone'] for r in candidates if r['priority'] == priority}
+        return next(iter(ids)) if len(ids) == 1 else ('ambiguous_rules',)
+
+    def _zone_at(self, day, minute):
+        plan = self._days.get(day)
+        if plan is None:
+            if len(self._days) >= MAX_CACHED_DAYS:
+                self._days = {}
+            plan = self._days[day] = [self._select(day, start) for start in self._breaks]
+        return plan[bisect_right(self._breaks, minute) - 1]
+
+    def _offset(self, stamp):
+        """Local clock offset in milliseconds at one instant."""
+        if self.clock['mode'] == 'fixed':
+            return int(self.clock['offsetMinutes']) * 60000
+        offset = datetime.fromtimestamp(stamp / 1000, timezone.utc).astimezone(self.timezone).utcoffset()
+        return offset.days * 86400000 + offset.seconds * 1000 + offset.microseconds // 1000
+
+    def _checkpoints(self, start, end):
+        """Every instant after start where the selected rate can differ.
+
+        Equivalent to checking each minute, without doing so: a rate changes
+        only at a rule boundary, local midnight, a dynamic price boundary or a
+        clock change. An hour with a clock change, or a historical offset that
+        is not a whole minute, is still checked minute by minute.
+        """
+        points = {end - 1}
+        low, high = bisect_right(self._boundaries, start), bisect_right(self._boundaries, end - 1)
+        points.update(self._boundaries[low:high])
+        cursor, previous = start, None
+        while cursor < end:
+            stop = min(end, (cursor // 3600000 + 1) * 3600000)
+            offset = self._offset(cursor)
+            if offset != previous:
+                # The clock change itself: the skipped or repeated local hour
+                # may contain a rule boundary that no instant reaches.
+                points.add(cursor)
+            previous = offset
+            if offset % 60000 or offset != self._offset(stop - 1):
+                points.update(range(-(-cursor // 60000) * 60000, stop, 60000))
+            else:
+                midnight = (cursor + offset) // 86400000 * 86400000 - offset
+                points.update(point for day in (midnight, midnight + 86400000) for minute in self._breaks
+                              if cursor <= (point := day + minute * 60000) < stop)
+            cursor = stop
+        points.discard(start)
+        return sorted(points)
 
     def price_bucket(self, row):
         row = row if isinstance(row, dict) else {}
@@ -301,12 +357,9 @@ class EnergyTariff:
         first = self.rate_at(start)
         if not first['available']:
             return dict(first, **frame)
-        checkpoints = {end - 1, *range((floor(start / 60000) + 1) * 60000, end, 60000)}
-        low, high = bisect_right(self._boundaries, start), bisect_right(self._boundaries, end - 1)
-        checkpoints.update(self._boundaries[low:high])
         zone_ids = {first['zone']}
         classifications = {first.get('classification')}
-        for stamp in sorted(checkpoints):
+        for stamp in self._checkpoints(start, end):
             next_rate = self.rate_at(stamp)
             if not next_rate['available']:
                 return dict(next_rate, **frame)

@@ -230,7 +230,7 @@ class EnergyPeriodSummaryTest(unittest.TestCase):
         model = history_fixture.engine.EnergyTariff(self.classified_book()['tariffs'][0]['versions'][0]['profile'])
         with patch.object(model, 'rate_at', wraps=model.rate_at) as lookup:
             result = model.price_bucket({'from': '2026-01-01T00:00Z', 'to': '2026-01-01T01:00Z', 'kwh': 6})
-        self.assertEqual(61, lookup.call_count)  # first, 59 minute boundaries, end-1ms
+        self.assertEqual(2, lookup.call_count)  # first and end-1ms: no rule boundary inside
         self.assertEqual('cheap', result['classification'])
         self.assertEqual((54, 0, 54), (result['energyCost'], result['variableCost'], result['usageCost']))
 

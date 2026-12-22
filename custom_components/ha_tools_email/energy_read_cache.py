@@ -17,6 +17,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from copy import deepcopy
 from datetime import timedelta
+import pickle
 
 # Recorder compiles an hour a few seconds after it ends; external importers can
 # backfill later. Windows closer to "now" than this are never kept across requests.
@@ -90,10 +91,28 @@ def _key(kind, hass, ids, start, end, extra, normalization):
     return (kind, id(hass), tuple(ids), start.isoformat(), end.isoformat(), extra, normalization)
 
 
-async def async_reuse(kind, hass, ids, start, end, extra, read, *, settled):
+class _Kept:
+    """Detached value. Plain rows are kept serialized: several times faster than deepcopy."""
+
+    __slots__ = ('_data', '_value')
+
+    def __init__(self, value):
+        self._value = None
+        try:
+            self._data = pickle.dumps(value, pickle.HIGHEST_PROTOCOL)
+        except Exception:  # noqa: BLE001 - a value that cannot be serialized is copied
+            self._data, self._value = None, deepcopy(value)
+
+    def copy(self):
+        return deepcopy(self._value) if self._data is None else pickle.loads(self._data)
+
+
+async def async_reuse(kind, hass, ids, start, end, extra, read, *, settled, wider=None):
     """Return ``read()``'s value, reusing an identical read of this request or hour.
 
     ``settled`` allows keeping the value across requests within the clock hour.
+    ``wider`` is ``(ids, extra, project)`` of a read that contains this one;
+    if that read is already available, ``project`` extracts the part needed.
     Callers receive their own copy; the stored value is never handed out.
     """
     scope = _request.get()
@@ -101,16 +120,26 @@ async def async_reuse(kind, hass, ids, start, end, extra, read, *, settled):
         return await read()
     normalization = scope.normalization()
     key = _key(kind, hass, ids, start, end, extra, normalization)
-    if key in scope.rows:
-        return deepcopy(scope.rows[key])
     now, tick = scope.clock(), scope.tick()
     cache = scope.window_cache if settled and normalization is not None else None
-    stored = cache.get(key, now, tick) if cache is not None else None
+
+    def available(wanted):
+        stored = scope.rows.get(wanted)
+        if stored is None and cache is not None:
+            stored = cache.get(wanted, now, tick)
+            if stored is not None:
+                scope.rows[wanted] = stored
+        return stored
+    stored = available(key)
     if stored is not None:
-        scope.rows[key] = stored
-        return deepcopy(stored)
+        return stored.copy()
+    if wider is not None:
+        wider_ids, wider_extra, project = wider
+        stored = available(_key(kind, hass, wider_ids, start, end, wider_extra, normalization))
+        if stored is not None:
+            return project(stored.copy())
     value = await read()
-    kept = deepcopy(value)
+    kept = _Kept(value)
     scope.rows[key] = kept
     if cache is not None:
         cache.put(key, kept, end, now, tick)
