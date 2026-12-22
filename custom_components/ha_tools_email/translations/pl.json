@@ -348,6 +348,9 @@
     }
   },
   "exceptions": {
+    "not_loaded": {
+      "message": "Integracja HA Tools Email nie jest załadowana. Dodaj ją lub przeładuj w Ustawienia → Urządzenia i usługi."
+    },
     "invalid_recipient": {
       "message": "To nie jest prawidłowy adres e-mail: {address}"
     },

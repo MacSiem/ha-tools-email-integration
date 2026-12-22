@@ -116,6 +116,7 @@ class SendWireTest(unittest.IsolatedAsyncioTestCase):
     async def test_ws_channels_additive_energy_only_and_unknown_no_replay(self):
         send=AsyncMock(return_value={'status':'accepted_by_notify'})
         ns={'async_send_now':send,'__package__':service.__package__}
+        ns['refuse_not_loaded']=lambda *args: False
         handler=extract(ROOT/'websocket_api.py','_ws_send_now',ns)
         results,errors=[],[]
         conn=types.SimpleNamespace(user=types.SimpleNamespace(id='real-admin'),send_result=lambda *a:results.append(a),send_error=lambda *a:errors.append(a))
@@ -135,6 +136,7 @@ class SendWireTest(unittest.IsolatedAsyncioTestCase):
     async def test_action_context_uses_private_actor_and_response_is_serializable(self):
         h=harness();send=AsyncMock(return_value={'status':'accepted_by_notify','channel':'persistent_notification','attempt_id':'a'})
         ns={'hass':h.hass,'DOMAIN':service.DOMAIN,'ServiceValidationError':ValueError,'__package__':service.__package__}
+        ns['require_loaded']=lambda hass: None
         handler=extract(ROOT/'__init__.py','handle_send_energy_report',ns)
         call=types.SimpleNamespace(context=types.SimpleNamespace(user_id=None),data={'date':'2026-01-10','targets':['persistent_notification']})
         with patch.object(scheduler,'async_send_now',send):result=await handler(call)

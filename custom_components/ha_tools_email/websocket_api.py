@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -11,6 +12,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
+from .loaded import refuse_not_loaded
 from .const import DOMAIN, EVENT_SCHEDULES_CHANGED, EVENT_REPORT_STATUS_UPDATED, VALID_CADENCES, VALID_KINDS
 from .composer import (async_build_energy_report_payload, async_build_report_payload,
                        async_get_system_log_entries, build_log_digest_payload)
@@ -25,6 +27,11 @@ from .tariff import TariffValidationError
 from .tariff_profiles import list_tariff_templates
 from .analysis_provider import async_require_energy_source_access
 from .energy_statistics_api import async_register_statistics_commands
+
+
+MAX_SCHEDULE_PAGE = 500
+MAX_EVENT_IDS = 20
+_EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def _bucket(hass: HomeAssistant) -> dict[str, Any]:
@@ -140,6 +147,8 @@ async def _ws_subscribe_analysis_updates(hass, connection, msg):
     if await _feature_user(hass, connection) is None:
         connection.send_error(msg['id'], 'unauthorized', 'Active household user required.')
         return
+    if refuse_not_loaded(hass, connection, msg, 'analysis_subscription_unavailable'):
+        return
     if (service is None or service._stopped
             or hass.data.get(DOMAIN, {}).get('energy_analysis') is not service):
         connection.send_error(msg['id'], 'analysis_subscription_unavailable', 'Analysis updates unavailable.')
@@ -236,6 +245,8 @@ async def _ws_get_feature_access(hass, connection, msg):
     if not await _book_authorized(hass, connection, admin=True):
         connection.send_error(msg['id'], 'unauthorized', 'Active administrator required.')
         return
+    if refuse_not_loaded(hass, connection, msg, 'feature_access_read_failed'):
+        return
     storage = hass.data.get(DOMAIN, {}).get('storage')
     try:
         result = await storage.async_get_feature_access()
@@ -257,6 +268,8 @@ async def _ws_feature_capabilities(hass, connection, msg):
     """Only this authenticated user's tool gates; native resource rights still apply."""
     if await _feature_user(hass, connection) is None:
         connection.send_error(msg['id'], 'unauthorized', 'Active household user required.')
+        return
+    if refuse_not_loaded(hass, connection, msg, 'feature_access_read_failed'):
         return
     storage = hass.data.get(DOMAIN, {}).get('storage')
     try:
@@ -291,6 +304,8 @@ async def _ws_feature_capabilities(hass, connection, msg):
 async def _ws_set_feature_access(hass, connection, msg):
     if not await _book_authorized(hass, connection, admin=True):
         connection.send_error(msg['id'], 'unauthorized', 'Active administrator required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     storage = hass.data.get(DOMAIN, {}).get('storage')
 
@@ -338,6 +353,8 @@ async def _ws_get_tariff_profile(hass, connection, msg):
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff read access required.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     storage = access[0]
     coordinator = hass.data.get(DOMAIN, {}).get('energy_snapshot')
     try:
@@ -372,6 +389,8 @@ async def _ws_set_tariff_profile(hass, connection, msg):
     access = await _feature_authorized(hass, connection, 'energy_tariff', 'execute')
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff editing access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     storage = access[0]
     coordinator = hass.data.get(DOMAIN, {}).get('energy_snapshot')
@@ -425,6 +444,8 @@ async def _ws_list_tariff_templates(hass, connection, msg):
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff read access required.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     storage = access[0]
     config = getattr(hass, 'config', None)
     currency, zone = getattr(config, 'currency', None), getattr(config, 'time_zone', None)
@@ -459,6 +480,8 @@ async def _ws_get_tariff_book(hass, connection, msg):
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff read access required.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     bucket = hass.data.get(DOMAIN, {})
     storage, coordinator = bucket.get('storage'), bucket.get('energy_snapshot')
     try:
@@ -485,6 +508,8 @@ async def _ws_preview_tariff_book(hass, connection, msg):
     access = await _feature_authorized(hass, connection, 'energy_tariff', 'execute')
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff editing access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     bucket = hass.data.get(DOMAIN, {})
     storage, coordinator = bucket.get('storage'), bucket.get('energy_snapshot')
@@ -519,6 +544,8 @@ async def _ws_set_tariff_book(hass, connection, msg):
     access = await _feature_authorized(hass, connection, 'energy_tariff', 'execute')
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff editing access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     bucket = hass.data.get(DOMAIN, {})
     storage, coordinator = bucket.get('storage'), bucket.get('energy_snapshot')
@@ -575,6 +602,8 @@ async def _ws_energy_patterns(hass, connection, msg):
     if not await _snapshot_authorized(hass, connection):
         connection.send_error(msg['id'], 'unauthorized', 'Active household user required.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     service = hass.data.get(DOMAIN, {}).get('energy_analysis')
     if service is None:
         connection.send_error(msg['id'], 'energy_patterns_unavailable', 'Energy patterns are unavailable.')
@@ -611,6 +640,8 @@ async def _ws_energy_analysis(hass, connection, msg):
     """Detailed source-aware analysis; identity comes only from the connection."""
     if not await _snapshot_authorized(hass, connection):
         connection.send_error(msg['id'], 'unauthorized', 'Active household user required.')
+        return
+    if refuse_not_loaded(hass, connection, msg, 'energy_analysis_unavailable'):
         return
     service = hass.data.get(DOMAIN, {}).get('energy_analysis')
     if service is None:
@@ -661,6 +692,8 @@ async def _ws_energy_report(hass, connection, msg):
         if not await _feature_authorized(hass,connection,'energy_analysis','read'):
             connection.send_error(msg['id'],'unauthorized','Energy access required.')
             return
+        if refuse_not_loaded(hass, connection, msg, 'energy_report_unavailable'):
+            return
         service = hass.data.get(DOMAIN,{}).get('energy_analysis')
         try:
             result = await service.async_get_build1_model(msg.get('period','day'),connection.user.id,
@@ -689,6 +722,8 @@ async def _ws_energy_report(hass, connection, msg):
 
     if not await _feature_authorized(hass, connection, 'energy_reports', 'read'):
         connection.send_error(msg['id'], 'unauthorized', 'Report access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg, 'energy_report_unavailable'):
         return
     service = hass.data.get(DOMAIN, {}).get('energy_analysis')
     if service is None:
@@ -723,6 +758,8 @@ async def _ws_energy_snapshot(hass, connection, msg):
     access = await _feature_authorized(hass, connection, 'energy_analysis', 'read')
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Energy analysis access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     coordinator = hass.data.get(DOMAIN, {}).get('energy_snapshot')
     if coordinator is None:
@@ -781,6 +818,8 @@ async def _ws_energy_price_queries(hass, connection, msg):
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff read access required.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     coordinator = hass.data.get(DOMAIN, {}).get('energy_snapshot')
     if coordinator is None:
         connection.send_error(msg['id'], 'energy_unavailable', 'Energy pricing is unavailable.')
@@ -813,6 +852,8 @@ async def _ws_get_tariff(hass, connection, msg) -> None:
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff read access required.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     storage = access[0]
     try:
         result = await storage.async_get_tariff()
@@ -838,6 +879,8 @@ async def _ws_set_tariff(hass, connection, msg) -> None:
     access = await _feature_authorized(hass, connection, 'energy_tariff', 'execute')
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Tariff editing access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     storage = access[0]
 
@@ -887,6 +930,8 @@ async def _ws_get_report_status(hass, connection, msg):
     if access is None:
         connection.send_error(msg['id'], 'unauthorized', 'Report status access denied.')
         return
+    if refuse_not_loaded(hass, connection, msg):
+        return
     storage, policy = access
     bucket = hass.data.get(DOMAIN, {})
     coordinator = bucket.get('energy_snapshot')
@@ -926,6 +971,8 @@ async def _ws_get_report_status(hass, connection, msg):
 @websocket_api.async_response
 async def _ws_get_attempt_history(hass, connection, msg) -> None:
     """Read bounded metadata only; history is never a content export."""
+    if refuse_not_loaded(hass, connection, msg):
+        return
     try:
         result = await _storage(hass).async_get_attempt_history()
     except Exception:
@@ -943,10 +990,24 @@ async def _ws_get_config(
     msg: dict[str, Any],
 ) -> None:
     """Return non-secret SMTP state and schedules."""
+    if refuse_not_loaded(hass, connection, msg):
+        return
     config = await _safe_smtp_config(hass)
     config["schedules"] = [{key:value for key,value in row.items() if key != "author_user_id"}
                            for row in await _storage(hass).async_list_schedules()]
     connection.send_result(msg["id"], config)
+
+
+def _schedules_changed_event(action, changed, *, count, revision) -> dict[str, Any]:
+    """Small household-visible event; the schedules themselves stay in the admin API.
+
+    Recorder drops event data above 32 KB, and every user can see events. IDs are
+    chosen by the administrator, so one that is not a plain token is left out.
+    """
+    ids = [item for item in changed if isinstance(item, str) and _EVENT_ID.fullmatch(item)]
+    kept = ids[:MAX_EVENT_IDS]
+    return {"action": action, "count": count, "revision": revision,
+            "changed_ids": kept, "truncated": len(kept) != len(changed)}
 
 
 def _utcnow() -> datetime:
@@ -954,7 +1015,11 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/list_schedules"})
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/list_schedules",
+    vol.Optional("offset"): vol.All(int, vol.Range(min=0)),
+    vol.Optional("limit"): vol.All(int, vol.Range(min=1, max=MAX_SCHEDULE_PAGE)),
+})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_list_schedules(
@@ -962,9 +1027,24 @@ async def _ws_list_schedules(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Legacy envelope plus computed metadata; never save or inspect SMTP."""
+    """Legacy envelope plus computed metadata; never save or inspect SMTP.
+
+    Without ``offset`` and ``limit`` the whole list is returned as before.
+    """
+    if refuse_not_loaded(hass, connection, msg):
+        return
     storage = _storage(hass)
+    paged = "offset" in msg or "limit" in msg
+    # Read before the rows: a save in between makes the page look older, never newer.
+    revision = storage.current_schedule_revision if paged else None
     rows = await storage.async_list_schedules()
+    page = {}
+    if paged:
+        total, offset, limit = len(rows), msg.get("offset", 0), msg.get("limit")
+        end = total if limit is None else offset + limit
+        rows = rows[offset:end]
+        page = {"total": total, "offset": offset, "limit": limit,
+                "next_offset": end if end < total else None, "revision": revision}
     now = _utcnow()
     local_zone = getattr(getattr(hass, "config", None), "time_zone", None)
     result = []
@@ -983,7 +1063,7 @@ async def _ws_list_schedules(
             # No private parser errors or stored credentials in metadata.
             pass
         result.append({**{key:value for key,value in row.items() if key != "author_user_id"}, **metadata})
-    connection.send_result(msg["id"], {"schedules": result})
+    connection.send_result(msg["id"], {"schedules": result, **page})
 
 
 @websocket_api.websocket_command(
@@ -1002,6 +1082,8 @@ async def _ws_set_schedule(
     msg: dict[str, Any],
 ) -> None:
     """Create, update, or delete a schedule."""
+    if refuse_not_loaded(hass, connection, msg):
+        return
     storage = _storage(hass)
     action = msg.get("action", "upsert")
     try:
@@ -1011,6 +1093,7 @@ async def _ws_set_schedule(
                 raise ValueError("schedule_id is required for delete")
             removed = await storage.async_delete_schedule(schedule_id)
             result = {"deleted": removed, "schedule_id": schedule_id}
+            changed = [schedule_id] if removed else []
         else:
             schedule = msg.get("schedule")
             if not isinstance(schedule, dict):
@@ -1023,6 +1106,7 @@ async def _ws_set_schedule(
             saved = await storage.async_upsert_schedule(schedule,author_user_id=connection.user.id)
             saved = {key:value for key,value in saved.items() if key != 'author_user_id'}
             result = {"schedule": saved}
+            changed = [saved["id"]]
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_payload", str(err))
         return
@@ -1033,7 +1117,9 @@ async def _ws_set_schedule(
     await async_reload_schedules(hass)
     schedules = [{key:value for key,value in row.items() if key != "author_user_id"}
                  for row in await storage.async_list_schedules()]
-    hass.bus.async_fire(EVENT_SCHEDULES_CHANGED, {"schedules": schedules})
+    hass.bus.async_fire(EVENT_SCHEDULES_CHANGED, _schedules_changed_event(
+        "deleted" if action == "delete" else "saved", changed,
+        count=len(schedules), revision=storage.current_schedule_revision))
     result["schedules"] = schedules
     connection.send_result(msg["id"], result)
 
@@ -1059,6 +1145,8 @@ async def _ws_send_now(
     msg: dict[str, Any],
 ) -> None:
     """Compose and send a report immediately."""
+    if refuse_not_loaded(hass, connection, msg):
+        return
     recipients = msg.get("recipients") or []
     if isinstance(recipients, str):
         recipients = [item.strip() for item in recipients.split(",") if item.strip()]
@@ -1106,6 +1194,8 @@ async def _ws_preview_energy_report(
     msg: dict[str, Any],
 ) -> None:
     """Legacy admin projections from the single authorized report path."""
+    if refuse_not_loaded(hass, connection, msg):
+        return
     if 'calendar_period' in msg and type(msg['calendar_period']) is not bool:
         connection.send_error(msg['id'],'invalid_payload','calendar_period must be boolean')
         return
@@ -1130,6 +1220,8 @@ async def _ws_preview_energy_report(
 @websocket_api.async_response
 async def _ws_preview_log_digest(hass, connection, msg) -> None:
     """Readonly retained log aggregate preview for a completed HA calendar period."""
+    if refuse_not_loaded(hass, connection, msg):
+        return
     if msg.get("format") == "mail":
         await _async_preview_mail(hass, connection, msg, "log_digest")
         return
@@ -1268,6 +1360,8 @@ async def _ws_list_delivery_targets(hass,connection,msg):
     token = await _feature_authorized(hass,connection,'energy_reports','execute')
     if not token:
         connection.send_error(msg['id'],'unauthorized','Report access required.')
+        return
+    if refuse_not_loaded(hass, connection, msg):
         return
     from .delivery import list_delivery_targets
     cfg = await _safe_smtp_config(hass)

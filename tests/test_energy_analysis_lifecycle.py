@@ -5,6 +5,8 @@ SMTP/HA platform services. The executed functions are unmodified product code.
 """
 import ast
 import asyncio
+import inspect
+import logging
 from pathlib import Path
 import sys
 import types
@@ -104,9 +106,9 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 self.running, self.stopped = False, True
         async def ensure(hass):
             pass
-        async def reload_schedules(hass):
+        async def start_scheduler(hass, storage, load_config, send_email):
             events.append(('scheduler_reloaded', {}))
-        storage = object()
+        storage = types.SimpleNamespace(async_get_smtp_config=object())
         async def get_storage(hass):
             return storage
         async def forward(entry, platforms):
@@ -114,8 +116,12 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError('synthetic platform failure')
             for platform in platforms:
                 created['platforms'][platform] = True
+                if fail == 'partial_platforms' and platform == 'binary_sensor':
+                    raise RuntimeError('synthetic partial platform failure')
         async def unload_platforms(entry, platforms):
             created['unload_calls'].append(tuple(platforms))
+            if fail == 'partial_platforms' and not all(created['platforms'][name] for name in platforms):
+                raise ValueError('Config entry was never loaded!')
             if unload:
                 for platform in platforms:
                     created['platforms'][platform] = False
@@ -126,11 +132,13 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
                                                  async_unload_platforms=unload_platforms))
         namespace = {'__package__': 'lifecycle_fixture', 'HomeAssistant': object, 'ConfigEntry': object,
                      'DOMAIN': 'ha_tools_email', '_async_ensure_setup': ensure,
-                     '_async_get_storage': get_storage, 'async_stop_scheduler': lambda hass: None,
-                     'async_reload_schedules': reload_schedules}
+                     '_async_get_storage': get_storage, 'async_stop_scheduler': lambda hass: events.append(('scheduler_stopped', {})),
+                     'async_start_scheduler': start_scheduler, '_send_email': object(),
+                     'inspect': inspect, '_LOGGER': logging.getLogger('lifecycle_fixture')}
         tree = ast.parse((ROOT / '__init__.py').read_text())
         functions = [node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
-                     and node.name in ('async_setup_entry', 'async_unload_entry')]
+                     and node.name in ('async_setup_entry', 'async_unload_entry', '_async_unload_started_platforms')
+                     or isinstance(node, ast.Assign) and any(getattr(t, 'id', None) == 'PLATFORMS' for t in node.targets)]
         exec(compile(ast.Module(body=functions, type_ignores=[]), str(ROOT / '__init__.py'), 'exec'), namespace)
         repairs = types.ModuleType('lifecycle_fixture.energy_repairs')
         repairs.clear_legacy_issues = lambda hass: events.append(('legacy_energy_issues_cleared', {}))
@@ -216,7 +224,7 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_association_start_failure_or_cancel_releases_helpers_and_forwarded_platforms(self):
-        for boundary in ('association_start', 'association_cancel'):
+        for boundary in ('association_start', 'association_cancel', 'partial_platforms'):
             with self.subTest(boundary=boundary):
                 ns, hass, entry, made, events, mods = self.fixture(fail=boundary)
                 with patch.dict(sys.modules, mods):
@@ -227,12 +235,15 @@ class AnalysisLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(association.running)
                 self.assertFalse(association._unsubscribers)
                 self.assertEqual(1, association.stop_calls)
-                self.assertEqual(3, association.unsubscribe_calls)
+                self.assertEqual(0 if boundary == 'partial_platforms' else 3, association.unsubscribe_calls)
                 self.assertTrue(made['service'][0].stopped)
                 self.assertFalse(made['registry'][0].active)
                 self.assertFalse(made['coordinator'][0].running)
                 self.assertFalse(any(made['platforms'].values()))
-                self.assertEqual([('sensor', 'binary_sensor', 'button', 'event', 'calendar')], made['unload_calls'])
+                # One by one: a platform that never loaded must not keep the others.
+                self.assertEqual([('sensor',), ('binary_sensor',), ('button',), ('event',), ('calendar',)],
+                                 made['unload_calls'])
+                self.assertIn(('scheduler_stopped', {}), events)
                 self.assertFalse(any(key in hass.data['ha_tools_email'] for key in
                     ('energy_source_device', 'energy_analysis', 'energy_membership', 'energy_snapshot')))
                 self.assertNotIn(('scheduler_reloaded', {}), events)

@@ -130,8 +130,9 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
                     errors["base"] = "cannot_connect"
                 except ValueError:
                     errors["base"] = "invalid_config"
-                except Exception:  # noqa: BLE001 - surface as a form error, never crash the flow
-                    _LOGGER.exception("Unexpected error while sending the SMTP test")
+                except Exception as err:  # noqa: BLE001 - surface as a form error, never crash the flow
+                    # The text of a transport error can contain an address or the server name.
+                    _LOGGER.error("Unexpected error while sending the SMTP test (%s)", type(err).__name__)
                     errors["base"] = "unknown"
 
             if not errors:

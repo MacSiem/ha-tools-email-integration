@@ -3,6 +3,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 
 from .const import DOMAIN
+from .loaded import refuse_not_loaded
 from .energy_statistics_publisher import EnergyStatisticsPublisher
 
 
@@ -34,6 +35,8 @@ def _publisher(hass):
 async def _execute(hass, connection, msg, operation):
     try:
         actor = await _actor(hass, connection)
+        if refuse_not_loaded(hass, connection, msg):
+            return
         subject = _publisher(hass)
         if operation == 'status':
             result = await subject.async_status(actor)

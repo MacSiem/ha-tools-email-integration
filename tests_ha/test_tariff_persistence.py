@@ -1,9 +1,7 @@
 """Optional native own-Store IO; owner must select an SSD --basetemp."""
 import json
-import sys
 from copy import deepcopy
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -37,9 +35,7 @@ def hass_storage():
             yield data
 
 
-def configure_ssd(hass, tmp_path):
-    if sys.platform == 'darwin' and not tmp_path.resolve().is_relative_to(Path('/Volumes/Samsung_SSD')):
-        pytest.fail('macOS native storage fixture requires explicit SSD --basetemp')
+def configure_storage_dir(hass, tmp_path):
     hass.config.config_dir = str(tmp_path)
 
 
@@ -51,7 +47,7 @@ def synthetic_profile():
 
 
 async def test_native_completed_tariff_write_fresh_instance_and_side_effect_free_read(hass, tmp_path):
-    configure_ssd(hass, tmp_path)
+    configure_storage_dir(hass, tmp_path)
     foreign = {'future': {'keep': [True]}, 'smtp_config': {'password': '!secret synthetic'},
                'schedules': [{'future': 'untouched'}],
                'attempt_history': {'schema': 99, 'opaque': ['untouched']}}
@@ -76,7 +72,7 @@ async def test_native_completed_tariff_write_fresh_instance_and_side_effect_free
 
 async def test_native_failed_write_and_stopping_keep_tariff_until_explicit_retry(hass, tmp_path):
     from homeassistant.util.file import WriteError
-    configure_ssd(hass, tmp_path)
+    configure_storage_dir(hass, tmp_path)
     storage = EmailStorage(hass)
     old = await storage.async_save_tariff(synthetic_profile(), expected_revision=0)
     path = tmp_path / '.storage' / STORAGE_KEY
@@ -111,7 +107,7 @@ async def test_native_failed_write_and_stopping_keep_tariff_until_explicit_retry
 
 async def test_native_history_schedule_and_period_failure_preserve_file(hass, tmp_path):
     from homeassistant.util.file import WriteError
-    configure_ssd(hass, tmp_path)
+    configure_storage_dir(hass, tmp_path)
     storage = EmailStorage(hass)
     schedule = await storage.async_upsert_schedule(dict(
         id='qa-native', kind='log_digest', cadence='daily', time='07:30', enabled=False))
@@ -152,7 +148,7 @@ async def test_native_history_schedule_and_period_failure_preserve_file(hass, tm
 
 async def test_native_failed_smtp_migration_preserves_legacy_until_completed_write(hass, tmp_path):
     from homeassistant.util.file import WriteError
-    configure_ssd(hass, tmp_path)
+    configure_storage_dir(hass, tmp_path)
     legacy = tmp_path / 'ha-tools' / 'smtp-config.json'
     legacy.parent.mkdir()
     legacy.write_text(json.dumps({'server': 'synthetic', 'password': '!secret synthetic'}))

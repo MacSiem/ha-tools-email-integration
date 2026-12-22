@@ -39,13 +39,16 @@ from .const import (
     VERSION,
 )
 from .composer import _mail_text
-from .scheduler import async_start_scheduler, async_stop_scheduler, async_reload_schedules
+from .scheduler import async_start_scheduler, async_stop_scheduler
 from .smtp import build_message, deliver, open_smtp_connection, smtp_is_configured
+from .loaded import require_loaded
 from .history import PartialSMTPAcceptance, async_dispatch_attempt
 from .storage import EmailStorage
 from .websocket_api import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
+
+PLATFORMS = ["sensor", "binary_sensor", "button", "event", "calendar"]
 
 
 _RECIPIENT_RE = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+")
@@ -226,8 +229,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     bucket["email_status"] = status
     statistics_runtime = EnergyStatisticsRuntime(hass, entry.entry_id)
     bucket["energy_statistics_runtime"] = statistics_runtime
-    platforms = ["sensor", "binary_sensor", "button", "event", "calendar"]
-    platforms_forwarded = False
+    platforms_started = False
     try:
         registry = RegistryMembership(hass, lambda revision: hass.bus.async_fire(
             f'{DOMAIN}_energy_analysis_updated', {'registry_revision': revision}))
@@ -238,37 +240,56 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_start()
         await native.async_start()
         await status.async_start()
-        await hass.config_entries.async_forward_entry_setups(entry, platforms)
-        platforms_forwarded = True
+        platforms_started = True
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         bucket['energy_source_device'] = association
         await association.async_start()
         statistics_runtime.async_start()
-        await async_reload_schedules(hass)
+        # Last: schedules must never be armed for an entry that did not load.
+        await async_start_scheduler(
+            hass, coordinator.storage, coordinator.storage.async_get_smtp_config, _send_email)
     except BaseException:
         # Cancellation is also a setup failure: remove listeners and prevent an
         # in-flight analysis from publishing through a half-initialized entry.
-        statistics_runtime.async_stop()
-        await log_history.async_stop()
-        native.async_stop()
-        status.async_stop()
-        association.async_stop()
-        if service is not None:
-            service.async_stop()
-        if registry is not None:
-            registry.stop()
-        coordinator.async_stop()
+        # Home Assistant does not run async_on_unload after an ordinary setup
+        # exception, so everything this attempt started is released here.
+        async_stop_scheduler(hass)
+        if platforms_started:
+            await _async_unload_started_platforms(hass, entry)
+        for stop in (statistics_runtime.async_stop, log_history.async_stop, native.async_stop,
+                     status.async_stop, association.async_stop,
+                     service.async_stop if service is not None else None,
+                     registry.stop if registry is not None else None, coordinator.async_stop):
+            try:
+                pending = stop() if stop is not None else None
+                if inspect.isawaitable(pending):
+                    await pending
+            except Exception as err:  # noqa: BLE001 - keep the original setup error
+                _LOGGER.warning("Cleanup after a failed setup was incomplete (%s)", type(err).__name__)
         current = hass.data.get(DOMAIN, {})
         for key, owned in (('log_history', log_history), ('energy_statistics_runtime', statistics_runtime), ('email_native', native), ('email_status', status), ('energy_source_device', association),
                            ('energy_analysis', service), ('energy_membership', registry),
                            ('energy_snapshot', coordinator)):
             if current.get(key) is owned:
                 current.pop(key, None)
-        if platforms_forwarded:
-            # Core setup-error cleanup does not unload forwarded platforms.
-            # A later association/scheduler failure must remove their entities.
-            await hass.config_entries.async_unload_platforms(entry, platforms)
         raise
     return True
+
+
+async def _async_unload_started_platforms(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove entities of a failed setup, also when only some platforms started.
+
+    Core does not unload forwarded platforms after a setup error. Each platform
+    is unloaded on its own, because one that never loaded raises ValueError.
+    """
+    for platform in PLATFORMS:
+        try:
+            await hass.config_entries.async_unload_platforms(entry, [platform])
+        except ValueError:
+            _LOGGER.debug("Platform %s was not loaded in the failed setup", platform)
+        except Exception as err:  # noqa: BLE001 - keep the original setup error
+            _LOGGER.warning("Platform %s could not be removed after a failed setup (%s)",
+                            platform, type(err).__name__)
 
 
 async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEntry, device) -> bool:
@@ -281,8 +302,7 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the config entry."""
-    unloaded = await hass.config_entries.async_unload_platforms(entry,
-        ['sensor', 'binary_sensor', 'button', 'event', 'calendar'])
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         bucket = hass.data[DOMAIN]
         log_history = bucket.pop('log_history', None)
@@ -314,7 +334,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_ensure_setup(hass: HomeAssistant) -> None:
-    """Initialize storage, services, websocket API, and scheduler once."""
+    """Initialize storage, services and websocket API; schedules need a loaded entry."""
     bucket = hass.data.setdefault(DOMAIN, {})
     storage = await _async_get_storage(hass)
     bucket["load_config"] = storage.async_get_smtp_config
@@ -326,11 +346,7 @@ async def _async_ensure_setup(hass: HomeAssistant) -> None:
         async_register_commands(hass)
         bucket[DATA_WS_REGISTERED] = True
 
-    await async_start_scheduler(
-        hass, storage, storage.async_get_smtp_config, _send_email
-    )
     await async_update_password_issue(hass, storage)
-    _LOGGER.info("HA Tools Email loaded")
 
 
 async def _async_get_storage(hass: HomeAssistant) -> EmailStorage:
@@ -353,6 +369,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_send(call: ServiceCall) -> None:
         """Handle ha_tools_email.send service call."""
+        require_loaded(hass)
         _validated_recipients(call.data.get("to", ""))
         async def prepare():
             cfg = await storage.async_get_smtp_config()
@@ -365,6 +382,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_test(call: ServiceCall) -> None:
         """Send a test email to verify SMTP config."""
+        require_loaded(hass)
         async def prepare():
             cfg = await storage.async_get_smtp_config()
             to, subject, body, html = build_test_message(cfg)
@@ -379,6 +397,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         Home Assistant records action data in its database, so a password passed
         here would be kept in the recorder history and in every backup.
         """
+        require_loaded(hass)
         if "password" in call.data:
             raise ServiceValidationError(
                 "Passwords can no longer be passed as action data because Home Assistant "
@@ -410,6 +429,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_get_config(call: ServiceCall) -> ServiceResponse:
         """Return non-secret SMTP state to an administrator."""
+        require_loaded(hass)
         cfg = await storage.async_get_smtp_config()
         raw_pwd = str(cfg.get("password", ""))
         return {
@@ -425,10 +445,12 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_list_secrets(call: ServiceCall) -> ServiceResponse:
         """Return list of available secret keys from secrets.yaml."""
+        require_loaded(hass)
         keys = await hass.async_add_executor_job(_list_secrets, hass)
         return {"secrets": keys}
 
     async def handle_send_energy_report(call: ServiceCall) -> ServiceResponse:
+        require_loaded(hass)
         from .scheduler import async_send_now
         from .delivery import normalize_channels
         # HA supplies this identity; action data cannot inject an actor.
@@ -455,6 +477,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def handle_send_log_digest(call: ServiceCall) -> ServiceResponse:
         """Same log-digest path as the admin websocket send_now and Send now button."""
+        require_loaded(hass)
         from .scheduler import async_send_now
         recipients = _validated_recipients(call.data.get('to', ''))
         result = await async_send_now(hass, kind='log_digest',
@@ -479,6 +502,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         The per-schedule Send now button calls this action in the presser's
         context, so the same administrator check applies to both.
         """
+        require_loaded(hass)
         native = hass.data.get(DOMAIN, {}).get("email_native")
         key = native.key_for_schedule(call.data["schedule_id"]) if native is not None else None
         if key is None:
@@ -535,8 +559,8 @@ async def _async_register_services(hass: HomeAssistant) -> None:
     )
 
     _LOGGER.info(
-        "HA Tools Email loaded — services: send, test, save_config, "
-        "get_config, list_secrets, send_energy_report, send_log_digest"
+        "HA Tools Email actions registered: send, test, save_config, "
+        "get_config, list_secrets, send_energy_report, send_log_digest, send_now"
     )
     bucket[DATA_SERVICES_REGISTERED] = True
 

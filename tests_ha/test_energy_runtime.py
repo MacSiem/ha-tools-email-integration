@@ -113,7 +113,7 @@ async def test_native_household_ws_shared_override_and_unloaded(hass, hass_stora
     await hass.config_entries.async_unload(entry.entry_id)
     await client.send_json_auto_id(request(command))
     response = await client.receive_json()
-    assert not response['success'] and response['error']['code'] == 'energy_unavailable'
+    assert not response['success'] and response['error']['code'] == 'not_loaded'
 
 
 @pytest.mark.parametrize('command', ['energy_snapshot', 'energy_price_queries'])

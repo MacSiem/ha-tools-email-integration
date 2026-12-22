@@ -171,7 +171,8 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
                  or (isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == '_RECIPIENT_RE' for t in n.targets))] + nodes
         ns = {'hass': hass, 'storage': s, 'ServiceCall': object, '_send_email': send,
               'async_dispatch_attempt': history.async_dispatch_attempt,
-              'build_test_message': lambda cfg: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings', 're': __import__('re'), 'DOMAIN': 'ha_tools_email', 'ServiceValidationError': ValueError}
+              'build_test_message': lambda cfg: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings', 're': __import__('re'), 'DOMAIN': 'ha_tools_email', 'ServiceValidationError': ValueError,
+              'require_loaded': lambda hass: None}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), 'handlers', 'exec'), ns)
         await ns['handle_send'](types.SimpleNamespace(data={}))
         await ns['handle_test'](types.SimpleNamespace(data={}))
@@ -238,7 +239,8 @@ class HistoryWebsocketTests(unittest.IsolatedAsyncioTestCase):
         boundary = types.SimpleNamespace(websocket_command=lambda *a: lambda fn: fn,
                                          async_response=lambda fn: fn, require_admin=require_admin)
         ns = {'websocket_api': boundary, 'vol': types.SimpleNamespace(Required=lambda k: k),
-              'DOMAIN': 'ha_tools_email', '_storage': lambda hass: Storage()}
+              'DOMAIN': 'ha_tools_email', '_storage': lambda hass: Storage(),
+              'refuse_not_loaded': lambda *args: False}
         exec(compile(ast.Module(body=[handler], type_ignores=[]), 'history_ws', 'exec'), ns)
         results = []
         conn = types.SimpleNamespace(user=types.SimpleNamespace(is_admin=False),
