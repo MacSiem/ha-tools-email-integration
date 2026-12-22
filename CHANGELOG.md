@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.1 (2026-12-22)
+
+- Energy reports for a long period, such as a year, are computed much faster and no longer hold up Home Assistant while they are prepared. All values, including costs across tariff zones and clock changes, are the same as before.
+- The `ha_tools_email_schedules_changed` event is now small, so the Recorder no longer warns about its size when you have many schedules. It contains the action, the number of schedules, a revision and the ID of the changed schedule, and no longer the schedules themselves with their recipients. If your own automation read `schedules` from this event, read the list with `ha_tools_email/list_schedules` instead. Released HA Tools cards are not affected.
+- `ha_tools_email/list_schedules` accepts optional `offset` and `limit` to read a long list in parts. Without them it returns the whole list as before.
+- When the integration is not loaded, its actions and commands say so, in English or Polish, after checking that you are allowed to use them.
+- If the integration fails to start, everything that attempt started is stopped again, including the schedules. Settings, schedules and history are kept.
+- Schedules run only while the integration is loaded.
+- An unexpected error of the SMTP test is logged by its type only, so the log does not contain an address or server name.
+
 ## 2.5.0 (2026-12-06)
 
 - New entities for dashboard cards, found by their translation key: **Log errors in 24 hours** (ERROR and CRITICAL entries) and **Log warnings in 24 hours** (WARNING entries), counted over the last 24 hours independent of schedules and refreshed every 5 minutes and shortly after new log entries; **SMTP configured** (on when the settings are complete and the last SMTP test succeeded) and **Last report sent**. Their attributes contain numbers only.

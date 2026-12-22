@@ -579,6 +579,30 @@ List schedules (admin required):
 { "type": "ha_tools_email/list_schedules" }
 ```
 
+The response is `{ "schedules": [...] }` with every schedule. To read a long list
+in parts, add `offset` (from 0) and/or `limit` (1 to 500) (2.5.1+):
+
+```json
+{ "type": "ha_tools_email/list_schedules", "offset": 0, "limit": 50 }
+```
+
+Only then the response also contains `total`, `offset`, `limit` (`null` when not
+given), `next_offset` (`null` on the last page) and `revision`. If `revision`
+changes between two pages, the schedules were edited: start again from offset 0.
+It counts changes since Home Assistant started and is not kept over a restart.
+
+After a schedule is saved or deleted, Home Assistant fires the
+`ha_tools_email_schedules_changed` event. Every user can see events, so it has no
+names, addresses or settings:
+
+```json
+{ "action": "saved", "count": 12, "revision": 3, "changed_ids": ["schedule-id"], "truncated": false }
+```
+
+`action` is `saved` or `deleted`. `changed_ids` holds at most 20 IDs; `truncated` is
+`true` when an ID was left out, also when it is not made of letters, digits, `-`
+and `_` only. Read the schedules themselves with `list_schedules`.
+
 Create or update a schedule (admin required):
 
 ```json
@@ -615,6 +639,14 @@ Compose and send a report immediately (admin required):
   "recipients": ["user@example.com"]
 }
 ```
+
+When the integration is not loaded, a command answers with the error code
+`not_loaded` and a translated message, after the permission check. Five commands
+keep the code that existing cards recognise: `energy_analysis_unavailable`
+(`energy_analysis`), `energy_report_unavailable` (`energy_report`),
+`analysis_subscription_unavailable` (`subscribe_analysis_updates`) and
+`feature_access_read_failed` (`feature_capabilities`, `get_feature_access`).
+Actions raise the same translated error.
 
 SMTP configuration, schedules, previews, sending and attempt history require
 an administrator connection. The legacy services

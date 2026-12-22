@@ -41,7 +41,7 @@ jobs:
           # additionally needs pre-2.0 josepy (ComparableX509 was removed).
           PIP_CONSTRAINT: ${{ matrix.core == '2024.7.0' && 'https://raw.githubusercontent.com/home-assistant/core/2024.7.0/homeassistant/package_constraints.txt' || '' }}
         run: |
-          pip install "pytest-homeassistant-custom-component==${{ matrix.harness }}" ${{ matrix.extra }}
+          pip install "pytest-homeassistant-custom-component==${{ matrix.harness }}" "habluetooth<10" ${{ matrix.extra }}
           python - <<'PYVER'
           from homeassistant.const import __version__
           assert __version__ == '${{ matrix.core }}', __version__
