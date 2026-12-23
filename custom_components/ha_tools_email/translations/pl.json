@@ -25,7 +25,7 @@
           "password_secret": "Klucz z secrets.yaml (opcjonalnie)",
           "sender": "Adres nadawcy",
           "default_recipient": "Domyślni odbiorcy",
-          "send_test": "Wyślij testowy email przed zapisem"
+          "send_test": "Wyślij testowy e-mail przed zapisem"
         },
         "data_description": {
           "username": "Zostaw puste dla serwera, który przyjmuje pocztę bez logowania (bez AUTH); hasło nie jest wtedy potrzebne.",
@@ -43,7 +43,15 @@
       "password_required": "Podaj hasło albo klucz z secrets.yaml albo zostaw pustą nazwę użytkownika.",
       "unknown": "Nieoczekiwany błąd. Sprawdź log Home Assistanta.",
       "save_failed": "Nie udało się potwierdzić zapisu ustawień. Sprawdź zapis danych i zapisz ponownie.",
-      "save_failed_after_test": "Serwer SMTP przyjął testowy email, ale ustawień nie udało się zapisać. Sprawdź zapis danych; test nie jest ponawiany automatycznie."
+      "save_failed_after_test": "Serwer SMTP przyjął testowy e-mail, ale ustawień nie udało się zapisać. Sprawdź zapis danych; test nie jest ponawiany automatycznie.",
+      "login_not_offered": "Serwer SMTP nie pozwala na logowanie w tym połączeniu. Sprawdź port i szyfrowanie albo zostaw pustą nazwę użytkownika.",
+      "login_characters": "Nazwa użytkownika lub hasło zawiera znaki, których nie można użyć przy tym logowaniu. Użyj hasła aplikacji bez polskich znaków.",
+      "address_characters": "Adres zawiera znaki niedozwolone w adresie e-mail.",
+      "recipients_refused": "Serwer SMTP odrzucił wszystkich odbiorców testowego e-maila.",
+      "partly_accepted": "Serwer przyjął testowy e-mail tylko dla części odbiorców. Popraw odrzucone adresy; kolejny test trafi ponownie do wszystkich.",
+      "outcome_unknown": "Połączenie zostało przerwane podczas wysyłania testowego e-maila. Wiadomość mogła zostać wysłana; sprawdź skrzynkę przed kolejnym testem.",
+      "message_refused": "Serwer SMTP odrzucił testowy e-mail. Sprawdź adres nadawcy.",
+      "secret_unavailable": "Nie udało się odczytać hasła z secrets.yaml. Sprawdź ten plik."
     },
     "abort": {
       "not_loaded": "HA Tools Email nie jest załadowany. Przeładuj integrację i spróbuj ponownie."
@@ -82,7 +90,7 @@
     },
     "smtp_password_in_history": {
       "title": "Zmień hasło SMTP",
-      "description": "Przed HA Tools Email 2.1.0 hasło SMTP było zapisywane akcją `ha_tools_email.save_config`. Home Assistant przechowuje dane akcji w swojej bazie danych, więc to hasło może znajdować się także w bazie i w kopiach zapasowych, które ją zawierają.\n\nUtwórz nowe hasło aplikacji u dostawcy poczty, wpisz je w Ustawienia → Urządzenia i usługi → HA Tools Email → Konfiguruj, a stare unieważnij. Ten komunikat zniknie po zapisaniu hasła w tym miejscu."
+      "description": "Przed HA Tools Email 2.1.0 hasło SMTP było zapisywane akcją `ha_tools_email.save_config`. Home Assistant przechowuje dane akcji w swojej bazie danych, więc to hasło może znajdować się także w bazie i w kopiach zapasowych, które ją zawierają.\n\nUtwórz nowe hasło aplikacji u dostawcy poczty, wpisz je w menu Ustawienia → Urządzenia oraz usługi → HA Tools Email → Konfiguruj, a stare unieważnij. Ten komunikat zniknie po zapisaniu hasła w tym miejscu."
     },
     "email_native_auth": {
       "title": "Błąd logowania SMTP",
@@ -272,7 +280,7 @@
         },
         "password_secret": {
           "name": "Sekret z hasłem",
-          "description": "Nazwa klucza w secrets.yaml, który przechowuje hasło SMTP. Samo hasło nie jest przyjmowane w danych akcji, bo Home Assistant zapisuje je w bazie danych; ustaw hasło w Ustawienia → Urządzenia i usługi → HA Tools Email → Konfiguruj. Bez tego pola obecne hasło zostaje zachowane."
+          "description": "Nazwa klucza w secrets.yaml, który przechowuje hasło SMTP. Samo hasło nie jest przyjmowane w danych akcji, bo Home Assistant zapisuje je w bazie danych; ustaw hasło w menu Ustawienia → Urządzenia oraz usługi → HA Tools Email → Konfiguruj. Bez tego pola obecne hasło zostaje zachowane."
         },
         "sender": {
           "name": "Nadawca",
@@ -349,13 +357,64 @@
   },
   "exceptions": {
     "not_loaded": {
-      "message": "Integracja HA Tools Email nie jest załadowana. Dodaj ją lub przeładuj w Ustawienia → Urządzenia i usługi."
+      "message": "Integracja HA Tools Email nie jest załadowana. Dodaj ją lub przeładuj w menu Ustawienia → Urządzenia oraz usługi."
     },
     "invalid_recipient": {
       "message": "To nie jest prawidłowy adres e-mail: {address}"
     },
     "unknown_schedule": {
       "message": "Brak harmonogramu raportu o tym ID."
+    },
+    "smtp_not_configured": {
+      "message": "SMTP nie jest skonfigurowany. W menu Ustawienia → Urządzenia oraz usługi → HA Tools Email wybierz Konfiguruj."
+    },
+    "smtp_no_recipient": {
+      "message": "Nie podano odbiorcy i nie zapisano domyślnego odbiorcy."
+    },
+    "smtp_secret_unavailable": {
+      "message": "Nie udało się odczytać hasła SMTP z secrets.yaml. Sprawdź ten plik i klucz podany w konfiguracji integracji."
+    },
+    "smtp_auth_failed": {
+      "message": "Serwer poczty odrzucił nazwę użytkownika lub hasło. Wiadomość nie została wysłana."
+    },
+    "smtp_login_not_offered": {
+      "message": "Serwer poczty nie pozwala na logowanie w tym połączeniu. Sprawdź port i szyfrowanie. Wiadomość nie została wysłana."
+    },
+    "smtp_login_characters": {
+      "message": "Nazwa użytkownika lub hasło SMTP zawiera znaki, których nie można użyć przy tym logowaniu. Użyj hasła aplikacji bez polskich znaków."
+    },
+    "smtp_address_characters": {
+      "message": "Adres nadawcy lub odbiorcy zawiera znaki niedozwolone w adresie e-mail."
+    },
+    "smtp_recipients_refused": {
+      "message": "Serwer poczty odrzucił wszystkich odbiorców. Wiadomość nie została wysłana."
+    },
+    "smtp_partly_accepted": {
+      "message": "Serwer poczty przyjął wiadomość tylko dla części odbiorców. Ponowna wysyłka powtórzy ją u nich."
+    },
+    "smtp_tls_failed": {
+      "message": "Nie udało się nawiązać bezpiecznego połączenia z serwerem poczty. Sprawdź port, szyfrowanie i certyfikat. Wiadomość nie została wysłana."
+    },
+    "smtp_not_connected": {
+      "message": "Nie udało się połączyć z serwerem poczty. Wiadomość nie została wysłana."
+    },
+    "smtp_outcome_unknown": {
+      "message": "Połączenie zostało przerwane podczas wysyłania. Wiadomość mogła zostać wysłana; sprawdź skrzynkę przed ponowną wysyłką."
+    },
+    "smtp_refused": {
+      "message": "Serwer poczty odrzucił wiadomość."
+    },
+    "attempt_unavailable": {
+      "message": "Raport nie został wysłany. Sprawdź stan raportu."
+    },
+    "report_not_available": {
+      "message": "Tego raportu nie można teraz wysłać. Zmienił się harmonogram albo uprawnienia; odśwież stronę i spróbuj ponownie."
+    },
+    "password_in_action": {
+      "message": "Hasła nie można przekazać w danych akcji, bo Home Assistant zapisuje je w swojej bazie danych. Ustaw je w menu Ustawienia → Urządzenia oraz usługi → HA Tools Email → Konfiguruj albo podaj w password_secret nazwę klucza z secrets.yaml."
+    },
+    "unknown_secret_key": {
+      "message": "W secrets.yaml nie ma klucza o nazwie {key}."
     }
   }
 }

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-import smtplib
-import ssl
 from typing import Any
 
 import voluptuous as vol
@@ -24,6 +22,19 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+# Kind of a failed test -> form field and error; the texts are in translations.
+_TEST_ERRORS = {
+    "smtp_auth_failed": ("base", "invalid_auth"),
+    "smtp_login_not_offered": ("base", "login_not_offered"),
+    "smtp_login_characters": ("password", "login_characters"),
+    "smtp_address_characters": ("default_recipient", "address_characters"),
+    "smtp_recipients_refused": ("default_recipient", "recipients_refused"),
+    "smtp_partly_accepted": ("default_recipient", "partly_accepted"),
+    "smtp_secret_unavailable": ("base", "secret_unavailable"),
+    "smtp_not_configured": ("base", "invalid_config"),
+    "smtp_no_recipient": ("base", "invalid_config"),
+    "smtp_refused": ("base", "message_refused"),
+}
 _EMAIL_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 
 
@@ -115,25 +126,35 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
 
             if not errors and user_input.get(CONF_SEND_TEST):
                 from .history import async_dispatch_attempt
+                from .sending import async_send_once, failure_key
 
                 async def prepare_test():
                     to, subject, body, html = build_test_message(cfg)
                     return cfg, to, subject, body, html
 
                 try:
-                    await async_dispatch_attempt(
-                        self.hass, storage, _send_email, prepare_test, kind="test"
-                    )
-                except smtplib.SMTPAuthenticationError:
-                    errors["base"] = "invalid_auth"
-                except (smtplib.SMTPException, ssl.SSLError, OSError):
-                    errors["base"] = "cannot_connect"
-                except ValueError:
-                    errors["base"] = "invalid_config"
+                    # A form submitted twice (a held Enter) sends one test.
+                    await async_send_once(
+                        self.hass.data[DOMAIN], ("options", self.flow_id, hash(tuple(sorted(cfg.items())))),
+                        lambda: async_dispatch_attempt(
+                            self.hass, storage, _send_email, prepare_test, kind="test"))
                 except Exception as err:  # noqa: BLE001 - surface as a form error, never crash the flow
-                    # The text of a transport error can contain an address or the server name.
-                    _LOGGER.error("Unexpected error while sending the SMTP test (%s)", type(err).__name__)
-                    errors["base"] = "unknown"
+                    key = failure_key(err)
+                    if key in _TEST_ERRORS:
+                        field, code = _TEST_ERRORS[key]
+                        if key == "smtp_address_characters" and not sender.isascii():
+                            field = "sender"
+                        errors[field] = code
+                    elif getattr(err, "smtp_key", None) == "smtp_outcome_unknown":
+                        errors["base"] = "outcome_unknown"
+                    elif key is not None:
+                        errors["base"] = "cannot_connect"
+                    elif isinstance(err, ValueError):
+                        errors["base"] = "invalid_config"
+                    else:
+                        # The text of a transport error can contain an address or the server name.
+                        _LOGGER.error("Unexpected error while sending the SMTP test (%s)", type(err).__name__)
+                        errors["base"] = "unknown"
 
             if not errors:
                 password_changed = bool(secret_key or new_password)
@@ -151,12 +172,13 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
 
             current = {**current, **{k: v for k, v in cfg.items() if k != "password"}}
 
+        polish = str(self.hass.config.language or "").lower().startswith("pl")
         if current_password.startswith("!secret "):
             password_state = f"secrets.yaml: {current_password[8:].strip()}"
         elif current_password:
-            password_state = "set"
+            password_state = "ustawione" if polish else "set"
         else:
-            password_state = "not set"
+            password_state = "nieustawione" if polish else "not set"
 
         schema = vol.Schema(
             {

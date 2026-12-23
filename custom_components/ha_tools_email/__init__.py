@@ -35,13 +35,15 @@ from .const import (
     ISSUE_PASSWORD_IN_HISTORY,
     SETTINGS_HINT,
     SMTP_DEFAULTS,
+    STORAGE_KEY,
     VALID_ENCRYPTION,
     VERSION,
 )
 from .composer import _mail_text
 from .scheduler import async_start_scheduler, async_stop_scheduler
-from .smtp import build_message, deliver, open_smtp_connection, smtp_is_configured
+from .smtp import build_message, deliver, open_smtp_connection, smtp_failure, smtp_is_configured
 from .loaded import require_loaded
+from .sending import async_send_once, clear_errors, user_error
 from .history import PartialSMTPAcceptance, async_dispatch_attempt
 from .storage import EmailStorage
 from .websocket_api import async_register_commands
@@ -76,16 +78,14 @@ def _resolve_secret(hass: HomeAssistant, value: str) -> str:
     if not secret_key:
         return value
     secrets_path = Path(hass.config.path("secrets.yaml"))
-    if not secrets_path.exists():
-        raise ValueError("secrets.yaml not found for SMTP secret reference")
     try:
         with open(secrets_path, "r", encoding="utf-8") as f:
             secrets = yaml.safe_load(f) or {}
-        if secret_key not in secrets:
-            raise ValueError("Referenced SMTP secret not found in secrets.yaml")
         return str(secrets[secret_key])
-    except yaml.YAMLError as exc:
-        raise ValueError(f"Failed to parse secrets.yaml: {exc}")
+    except (OSError, UnicodeError, yaml.YAMLError, KeyError, TypeError) as exc:
+        # A YAML error can quote a part of the file, so only its kind is kept.
+        raise smtp_failure(ValueError(f"SMTP password not available in secrets.yaml ({type(exc).__name__})"),
+                           "smtp_secret_unavailable") from None
 
 
 def _list_secrets(hass: HomeAssistant) -> list[str]:
@@ -115,12 +115,16 @@ def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str
     encryption = cfg.get("encryption", "starttls")
 
     if not smtp_is_configured({"server": server, "username": username, "password": password, "sender": sender}):
-        raise ValueError(f"SMTP not configured — open {SETTINGS_HINT}")
+        error = ValueError(f"SMTP not configured — open {SETTINGS_HINT}")
+        error.smtp_key = "smtp_not_configured"
+        raise error
 
     # Parse recipients
     recipients = [r.strip() for r in to.split(",") if r.strip() and "@" in r.strip()]
     if not recipients:
-        raise ValueError("No valid recipients")
+        error = ValueError("No valid recipients")
+        error.smtp_key = "smtp_no_recipient"
+        raise error
 
     # Date in Home Assistant's time zone and a unique Message-ID on the sender's domain.
     msg = build_message(sender, recipients, subject, body, html, now=dt_util.now(), text=_mail_text)
@@ -300,6 +304,17 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
     return await native.async_allow_device_removal(device)
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget the SMTP password; other settings stay for adding the integration again."""
+    for issue in (ISSUE_PASSWORD_IN_HISTORY, "email_native_auth", "email_native_failures"):
+        ir.async_delete_issue(hass, DOMAIN, issue)
+    try:
+        await (await _async_get_storage(hass)).async_forget_password()
+    except Exception as err:  # noqa: BLE001 - removal itself must succeed
+        _LOGGER.error("The SMTP password could not be erased from .storage/%s (%s); delete that file",
+                      STORAGE_KEY, type(err).__name__)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
@@ -375,10 +390,11 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             cfg = await storage.async_get_smtp_config()
             to = call.data.get("to", "") or cfg.get("default_recipient", "")
             if not to:
-                raise ValueError("No recipient specified and no default_recipient configured")
+                raise user_error("smtp_no_recipient" if smtp_is_configured(cfg) else "smtp_not_configured")
             return (cfg, to, call.data.get("subject", "HA Tools Email"),
                     call.data.get("body", ""), call.data.get("html"))
-        await async_dispatch_attempt(hass, storage, _send_email, prepare, kind="manual")
+        async with clear_errors():
+            await async_dispatch_attempt(hass, storage, _send_email, prepare, kind="manual")
 
     async def handle_test(call: ServiceCall) -> None:
         """Send a test email to verify SMTP config."""
@@ -387,9 +403,11 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             cfg = await storage.async_get_smtp_config()
             to, subject, body, html = build_test_message(cfg)
             if not to:
-                raise ValueError(f"No default_recipient or sender configured — open {SETTINGS_HINT}")
+                raise user_error("smtp_not_configured")
             return cfg, to, subject, body, html
-        await async_dispatch_attempt(hass, storage, _send_email, prepare, kind="test")
+        async with clear_errors():
+            await async_send_once(hass.data[DOMAIN], ("test", storage.current_smtp_revision),
+                lambda: async_dispatch_attempt(hass, storage, _send_email, prepare, kind="test"))
 
     async def handle_save_config(call: ServiceCall) -> None:
         """Save non-secret SMTP settings; passwords are never accepted as action data.
@@ -403,7 +421,8 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                 "Passwords can no longer be passed as action data because Home Assistant "
                 "stores action data in its database. Set the password in "
                 f"{SETTINGS_HINT}, or pass password_secret with the name of a "
-                "secrets.yaml key."
+                "secrets.yaml key.",
+                translation_domain=DOMAIN, translation_key="password_in_action",
             )
         current = await storage.async_get_smtp_config()
         password = current.get("password", "")
@@ -412,7 +431,9 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             keys = await hass.async_add_executor_job(_list_secrets, hass)
             if secret_key not in keys:
                 raise ServiceValidationError(
-                    f"secrets.yaml has no key named '{secret_key}'"
+                    f"secrets.yaml has no key named '{secret_key}'",
+                    translation_domain=DOMAIN, translation_key="unknown_secret_key",
+                    translation_placeholders={"key": secret_key},
                 )
             password = secret_reference(secret_key)
         data = {
@@ -460,11 +481,12 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             if service is None:
                 raise ServiceValidationError('energy_analysis_not_ready')
             actor = service._automation_actor()
-        result = await async_send_now(hass,kind='energy_report',
-            cadence=call.data.get('cadence','daily'),actor=actor,
-            channels=normalize_channels(call.data.get('targets')),
-            period_mode='calendar',report_timezone=hass.config.time_zone,
-            **({'date':call.data['date']} if 'date' in call.data else {}))
+        async with clear_errors():
+            result = await async_send_now(hass,kind='energy_report',
+                cadence=call.data.get('cadence','daily'),actor=actor,
+                channels=normalize_channels(call.data.get('targets')),
+                period_mode='calendar',report_timezone=hass.config.time_zone,
+                **({'date':call.data['date']} if 'date' in call.data else {}))
         from datetime import datetime, timezone
         return {'at':datetime.now(timezone.utc).isoformat(),
                 'result':result['status'],'channel':result['channel'],
@@ -480,10 +502,11 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         require_loaded(hass)
         from .scheduler import async_send_now
         recipients = _validated_recipients(call.data.get('to', ''))
-        result = await async_send_now(hass, kind='log_digest',
-            cadence=call.data.get('cadence', 'daily'), recipients=recipients,
-            **({'period_mode': call.data['period_mode']} if 'period_mode' in call.data else {}),
-            **({'max_entries': call.data['max_entries']} if 'max_entries' in call.data else {}))
+        async with clear_errors():
+            result = await async_send_now(hass, kind='log_digest',
+                cadence=call.data.get('cadence', 'daily'), recipients=recipients,
+                **({'period_mode': call.data['period_mode']} if 'period_mode' in call.data else {}),
+                **({'max_entries': call.data['max_entries']} if 'max_entries' in call.data else {}))
         from datetime import datetime, timezone
         return {'at': datetime.now(timezone.utc).isoformat(),
                 'result': result['status'], 'channel': 'email',

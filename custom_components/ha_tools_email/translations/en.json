@@ -43,7 +43,15 @@
       "password_required": "Enter a password or a secrets.yaml key, or leave the username empty.",
       "unknown": "Unexpected error. Check the Home Assistant log.",
       "save_failed": "Could not confirm saved settings. Check storage and save again.",
-      "save_failed_after_test": "The test email was accepted by SMTP, but settings could not be saved. Check storage; the test is not repeated automatically."
+      "save_failed_after_test": "The test email was accepted by SMTP, but settings could not be saved. Check storage; the test is not repeated automatically.",
+      "login_not_offered": "The SMTP server does not offer login on this connection. Check the port and encryption, or leave the username empty.",
+      "login_characters": "The username or password contains characters that cannot be used for this login. Use an app password without accented letters.",
+      "address_characters": "The address contains characters that cannot be used in an email address.",
+      "recipients_refused": "The SMTP server refused every recipient of the test email.",
+      "partly_accepted": "The test email was accepted for some recipients only. Correct the refused addresses; another test is sent to all of them again.",
+      "outcome_unknown": "The connection was lost while sending the test email. It may have been sent; check the inbox before testing again.",
+      "message_refused": "The SMTP server refused the test email. Check the sender address.",
+      "secret_unavailable": "The password could not be read from secrets.yaml. Check the file."
     },
     "abort": {
       "not_loaded": "HA Tools Email is not loaded. Reload the integration and try again."
@@ -356,6 +364,57 @@
     },
     "unknown_schedule": {
       "message": "No report schedule with this ID."
+    },
+    "smtp_not_configured": {
+      "message": "SMTP is not set up. Open Settings → Devices & services → HA Tools Email → Configure."
+    },
+    "smtp_no_recipient": {
+      "message": "No recipient was given and no default recipient is saved."
+    },
+    "smtp_secret_unavailable": {
+      "message": "The SMTP password could not be read from secrets.yaml. Check the file and the key chosen in Configure."
+    },
+    "smtp_auth_failed": {
+      "message": "The mail server rejected the username or password. The message was not sent."
+    },
+    "smtp_login_not_offered": {
+      "message": "The mail server does not offer login on this connection. Check the port and encryption. The message was not sent."
+    },
+    "smtp_login_characters": {
+      "message": "The SMTP username or password contains characters that cannot be used for this login. Use an app password without accented letters."
+    },
+    "smtp_address_characters": {
+      "message": "A sender or recipient address contains characters that cannot be used in an email address."
+    },
+    "smtp_recipients_refused": {
+      "message": "The mail server refused every recipient. The message was not sent."
+    },
+    "smtp_partly_accepted": {
+      "message": "The mail server accepted the message for some recipients only. Sending again would repeat it for them."
+    },
+    "smtp_tls_failed": {
+      "message": "A secure connection to the mail server could not be made. Check the port, encryption and certificate. The message was not sent."
+    },
+    "smtp_not_connected": {
+      "message": "Could not connect to the mail server. The message was not sent."
+    },
+    "smtp_outcome_unknown": {
+      "message": "The connection was lost while sending. The message may have been sent; check the inbox before sending again."
+    },
+    "smtp_refused": {
+      "message": "The mail server refused the message."
+    },
+    "attempt_unavailable": {
+      "message": "The report was not sent. Check the report status."
+    },
+    "report_not_available": {
+      "message": "This report cannot be sent now. Its schedule or your access may have changed; reload the page and try again."
+    },
+    "password_in_action": {
+      "message": "A password cannot be passed as action data, because Home Assistant stores action data in its database. Set it in Settings → Devices & services → HA Tools Email → Configure, or pass password_secret with the name of a secrets.yaml key."
+    },
+    "unknown_secret_key": {
+      "message": "secrets.yaml has no key named {key}."
     }
   }
 }

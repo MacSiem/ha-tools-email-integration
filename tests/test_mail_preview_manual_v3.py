@@ -215,6 +215,8 @@ class MailPreviewManualTests(unittest.IsolatedAsyncioTestCase):
                     period_mode='rolling', max_entries=3))
                 self.assertEqual(mail['html'], self.sent[-1]['html'])
                 self.assertIn('Top 3 recent errors', mail['html'])
+                # A later press, not the second half of a double tap.
+                hass.data['ha_tools_email']['recent_sends'].clear()
                 await ws._ws_send_now(hass, conn, dict(id=3, kind='log_digest', cadence=cadence,
                     period_mode='rolling', max_entries=3))
                 self.assertEqual(mail['html'], self.sent[-1]['html'])

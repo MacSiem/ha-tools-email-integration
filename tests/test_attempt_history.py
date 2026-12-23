@@ -3,6 +3,7 @@ import ast
 import asyncio
 import copy
 from datetime import datetime, timedelta, timezone
+import importlib
 import importlib.util
 from pathlib import Path
 import smtplib
@@ -28,6 +29,17 @@ def load_history():
     spec.loader.exec_module(mod)
     sys.modules["attempt_history_test"] = mod
     return mod
+
+
+def load_sending():
+    """The real error and double-press helpers used by the handlers."""
+    name = 'attempt_sending_test'
+    if name + '.sending' not in sys.modules:
+        package = types.ModuleType(name)
+        package.__path__ = [str(ROOT)]
+        sys.modules[name] = package
+        importlib.import_module(name + '.sending')
+    return sys.modules[name + '.sending']
 
 
 def storage():
@@ -172,7 +184,8 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
         ns = {'hass': hass, 'storage': s, 'ServiceCall': object, '_send_email': send,
               'async_dispatch_attempt': history.async_dispatch_attempt,
               'build_test_message': lambda cfg: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings', 're': __import__('re'), 'DOMAIN': 'ha_tools_email', 'ServiceValidationError': ValueError,
-              'require_loaded': lambda hass: None}
+              'require_loaded': lambda hass: None, 'clear_errors': load_sending().clear_errors,
+              'async_send_once': load_sending().async_send_once}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), 'handlers', 'exec'), ns)
         await ns['handle_send'](types.SimpleNamespace(data={}))
         await ns['handle_test'](types.SimpleNamespace(data={}))
@@ -292,7 +305,7 @@ class OptionsDispatchTests(unittest.IsolatedAsyncioTestCase):
         package.build_test_message = lambda cfg: ('test@example.invalid', 'fixture subject', 'fixture body', None)
         package.secret_reference = lambda key: key
         hass = types.SimpleNamespace(async_add_executor_job=executor, data={'ha_tools_email': {'storage': s}})
-        flow = types.SimpleNamespace(hass=hass, async_create_entry=lambda **kwargs: kwargs)
+        flow = types.SimpleNamespace(hass=hass, flow_id='flow', async_create_entry=lambda **kwargs: kwargs)
         module = ast.parse((ROOT / 'config_flow.py').read_text())
         options = next(n for n in module.body if isinstance(n, ast.ClassDef) and any(isinstance(m, ast.AsyncFunctionDef) and m.name == 'async_step_init' for m in n.body))
         method = next(n for n in options.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'async_step_init')
@@ -300,7 +313,8 @@ class OptionsDispatchTests(unittest.IsolatedAsyncioTestCase):
               'Any': object, 'config_entries': types.SimpleNamespace(ConfigFlowResult=dict),
               'DOMAIN': 'ha_tools_email', 'DATA_STORAGE': 'storage', 'CONF_PASSWORD_SECRET': 'password_secret',
               'CONF_SEND_TEST': 'send_test', '_EMAIL_RE': re.compile(r'.+@.+'), 'smtplib': smtplib, 'ssl': ssl}
-        with patch.dict(sys.modules, {package.__name__: package, package.__name__ + '.history': history}):
+        with patch.dict(sys.modules, {package.__name__: package, package.__name__ + '.history': history,
+                                      package.__name__ + '.sending': load_sending()}):
             exec(compile(ast.Module(body=[method], type_ignores=[]), 'options_history', 'exec'), ns)
             await ns['async_step_init'](flow, {'sender': 'sender@example.invalid', 'default_recipient': 'test@example.invalid', 'send_test': True})
         self.assertEqual(1, len(calls))

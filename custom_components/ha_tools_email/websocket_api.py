@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -19,6 +20,7 @@ from .composer import (async_build_energy_report_payload, async_build_report_pay
 from .scheduler import (async_reload_schedules, async_send_now, calculate_next_fire,
                         calendar_report_window, effective_schedule_timezone, fire_period_key,
                         normalize_schedule_calendar, async_resolve_manual_period)
+from .sending import MESSAGES, async_send_once, failure_key
 from .smtp import smtp_is_configured
 from .storage import EmailStorage, TariffRevisionConflict, FeatureAccessRevisionConflict
 from .feature_access import default_feature_access, effective_feature_capabilities, feature_access_allowed
@@ -1157,7 +1159,8 @@ async def _ws_send_now(
                 raise ValueError('native_channels_require_energy_report')
             from .delivery import normalize_channels
             delivery_options['channels'] = normalize_channels(msg['channels'])
-        result = await async_send_now(
+        request = json.dumps({key: value for key, value in msg.items() if key != "id"}, sort_keys=True, default=str)
+        result = await async_send_once(_bucket(hass), ("command", connection.user.id, request), lambda: async_send_now(
             hass,
             kind=msg["kind"],
             cadence=msg["cadence"],
@@ -1168,9 +1171,14 @@ async def _ws_send_now(
             **({"period_mode": msg["period_mode"]} if "period_mode" in msg else {}),
             **({"report_timezone": msg["timezone"]} if "timezone" in msg else {}),
             **({"max_entries": msg["max_entries"]} if "max_entries" in msg else {}),
-        )
+        ))
     except Exception as err:  # noqa: BLE001
-        connection.send_error(msg["id"], "send_failed", str(err))
+        key = failure_key(err)
+        if key is None:
+            connection.send_error(msg["id"], "send_failed", str(err))
+        else:  # The text of a transport error can contain an address or the account.
+            connection.send_error(msg["id"], "send_failed", MESSAGES[key],
+                                  translation_domain=DOMAIN, translation_key=key)
         return
     connection.send_result(msg["id"], result)
 

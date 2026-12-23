@@ -42,6 +42,11 @@ class Build1MailGeometryTests(unittest.TestCase):
         self.assertIn('.rank-value', narrow)
         self.assertIn('white-space:normal', narrow)
 
+    def test_phone_cost_column_wraps_text_and_zone_amounts_stay_whole_and_apart(self):
+        ordinary = FRAME.css().split('@media screen and (max-width: 480px)', 1)[1].split('@media screen and (max-width: 360px)', 1)[0]
+        self.assertRegex(ordinary, r'\.rank-cost \{ width:19% !important; white-space:normal !important; \}')
+        self.assertRegex(ordinary, r'\.zone-value \{ padding-left:8px !important; white-space:nowrap; \}')
+
     def test_zone_rows_keep_hours_inline_secondary_and_have_reference_bar_gap(self):
         html = block(self.render()['html'], 6)
         self.assertIn('class="tx bd zone-label"', html)

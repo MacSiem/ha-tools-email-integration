@@ -138,6 +138,13 @@ def clean_attempt(value: Any) -> dict[str, Any] | None:
     return result
 
 
+def history_clock(section: Any, now: datetime) -> datetime:
+    """Latest recorded start up to an hour after ``now``, otherwise ``now``."""
+    rows = section.get('attempts') if isinstance(section, dict) else None
+    stamps = [_stamp(row.get('timestamp')) for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    return max([now, *(stamp for stamp in stamps if stamp is not None and now < stamp <= now + timedelta(hours=1))])
+
+
 def retained_attempts(section: Any, now: datetime) -> list[dict[str, Any]]:
     """Lazy schema-0 migration; future schemas remain untouched and unavailable."""
     if section is None:
@@ -164,10 +171,20 @@ def retained_attempts(section: Any, now: datetime) -> list[dict[str, Any]]:
 class PartialSMTPAcceptance(ValueError):
     """Some recipients may already have been accepted; never implicitly retry."""
 
+    smtp_key = 'smtp_partly_accepted'
+
+
+# Where a marked failure happened decides whether a message can have left.
+_MARKED_OUTCOMES = {'smtp_tls_failed': 'tls_failed', 'smtp_outcome_unknown': 'transport_outcome_unknown',
+                    'smtp_not_connected': 'send_failed', 'smtp_login_not_offered': 'send_failed'}
+
 
 def failure_outcome(error: BaseException, *, prepared: bool) -> str:
     if not prepared:
         return 'preparation_failed'
+    marked = _MARKED_OUTCOMES.get(getattr(error, 'smtp_key', None))
+    if marked is not None:
+        return marked
     if isinstance(error, PartialSMTPAcceptance):
         return 'partial_acceptance'
     if isinstance(error, smtplib.SMTPAuthenticationError):
@@ -178,6 +195,8 @@ def failure_outcome(error: BaseException, *, prepared: bool) -> str:
         return 'tls_failed'
     if isinstance(error, asyncio.CancelledError):
         return 'cancelled_outcome_unknown'
+    if isinstance(error, smtplib.SMTPResponseException):
+        return 'send_failed'  # The server answered with a refusal; nothing is unknown.
     if isinstance(error, (OSError, smtplib.SMTPServerDisconnected)):
         return 'transport_outcome_unknown'
     return 'send_failed'

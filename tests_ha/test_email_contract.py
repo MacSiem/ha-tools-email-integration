@@ -181,7 +181,8 @@ async def test_send_now_admin_only_and_button_uses_the_presser_context(hass, has
         # An automation or script (no user in the context) is admitted, like HA admin actions.
         await hass.services.async_call(DOMAIN, 'send_now', {'schedule_id': 'stable-schedule'}, blocking=True)
         assert sent == ['stub accepted'] * 2
-        # The button calls the same action in the presser's context.
+        # The button calls the same action in the presser's context (a later press, not a double tap).
+        hass.data[DOMAIN]['recent_sends'].clear()
         calls = []
         unsubscribe = hass.bus.async_listen('call_service', lambda event: calls.append(
             (event.data['domain'], event.data['service'], event.data['service_data'], event.context.user_id)))

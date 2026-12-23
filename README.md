@@ -163,14 +163,19 @@ A response (`response_variable`) is returned by `get_config`, `list_secrets`
 `result` is `accepted_by_smtp` or `accepted_by_notify`: the mail server or
 Home Assistant accepted the message, which does not confirm delivery. A failed
 or uncertain send raises an error and is never repeated automatically; check
-the attempt history before sending again.
+the attempt history before sending again. The error says in English or Polish
+what happened, for example a rejected login, a refused recipient or a connection
+lost while sending. It never repeats the server's own text, which can contain
+addresses. `test`, `send_now` (also as the **Send now** button and the websocket
+command) send one message when the same request is repeated within a second
+(a double tap or a held key) or while the first is still being sent.
 
 ### `ha_tools_email.send`
 
 | Field | Required | Description |
 |---|---|---|
 | `to` | no | Comma-separated addresses. When omitted, the default recipient from the SMTP settings is used; the call fails if neither is set. |
-| `subject` | yes | Subject line. |
+| `subject` | yes | Subject line. Line breaks become spaces. |
 | `body` | yes | Plain-text body. |
 | `html` | no | HTML body shown by clients that support HTML. |
 
@@ -771,8 +776,23 @@ provider, enter it in **Configure**, and revoke the old one.
 No. The integration talks to your SMTP server directly with `smtplib`.
 
 **What happens if `secrets.yaml` doesn't have the key I referenced?**
-The send fails with an explicit error identifying the missing key — nothing
-is sent silently.
+The send fails with an error that the password could not be read from
+`secrets.yaml`, and nothing is sent. The error does not show the file's content.
+
+**What happens when I remove the integration?**
+The SMTP password is erased from Home Assistant's storage and the integration's
+notices are removed. The other settings (server, sender, recipients, schedules,
+tariffs, attempt history and log counters) stay in `<config>/.storage`, so adding
+the integration again brings them back; enter the password again in
+**Configure**. A password kept in `secrets.yaml` is yours and is not touched.
+To delete everything, remove the integration, stop Home Assistant and delete the
+files in `<config>/.storage` whose names start with `ha_tools_email.`. Older
+backups still contain what was saved when they were made.
+
+**What if a settings file is damaged?**
+If a file in `.storage` has unexpected content, it is copied to a file with
+`.corrupt.` in its name before the integration starts with empty settings, and
+the log says so. The copy can contain the SMTP password.
 
 **Which cards use this integration?**
 `ha-log-email` and `ha-energy-email` from their HA Tools frontend packages call

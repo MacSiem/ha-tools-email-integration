@@ -40,6 +40,8 @@ a {{ text-decoration:none; }}
   .hm {{ display:none !important; }}
   .bar {{ width:20% !important; }}
   .rank-name, .zone-label {{ overflow-wrap:anywhere; }}
+  .rank-cost {{ width:19% !important; white-space:normal !important; }}
+  .zone-value {{ padding-left:8px !important; white-space:nowrap; }}
 }}
 /* Preserve the compact fallback for exceptionally narrow mail viewports. */
 @media screen and (max-width: 360px) {{

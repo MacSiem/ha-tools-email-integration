@@ -18,7 +18,8 @@ class EmailSendButton(EmailScheduleEntity, ButtonEntity):
     async def async_press(self):
         schedule_id = self.coordinator.identities.get(self.key)
         if schedule_id is None:
-            raise HomeAssistantError('Email schedule unavailable')
+            raise HomeAssistantError('Email schedule unavailable', translation_domain=DOMAIN,
+                                     translation_key='report_not_available')
         # Same action and the same administrator check as a script or card;
         # the press context carries the presser, never a stored identity.
         await self.hass.services.async_call(DOMAIN, SERVICE_SEND_NOW, {'schedule_id': schedule_id},

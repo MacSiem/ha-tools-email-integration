@@ -14,6 +14,7 @@ from .feature_access import feature_access_allowed
 from .report_status import PURPOSE_FEATURES
 from .scheduler import async_send_now
 from .email_entity import schedule_name
+from .sending import action_error, async_send_once
 
 
 class EmailNativeCoordinator:
@@ -239,7 +240,8 @@ class EmailNativeCoordinator:
         if not automation:
             user = await self.hass.auth.async_get_user(user_id)
             if user is None or not user.is_active:
-                raise HomeAssistantError('Email action unavailable')
+                raise HomeAssistantError('Email action unavailable', translation_domain=DOMAIN,
+                                         translation_key='report_not_available')
         policy = await self.storage.async_get_feature_access()
         bucket = self.hass.data.get(DOMAIN, {})
         sid = self.identities.get(key)
@@ -255,7 +257,8 @@ class EmailNativeCoordinator:
                     or self.storage.current_schedule_revision != schedule_revision
                     or generation != bucket.get('schedule_generation')
                     or row is None or self.identities.get(key) != sid):
-                raise HomeAssistantError('Email action unavailable')
+                raise HomeAssistantError('Email action unavailable', translation_domain=DOMAIN,
+                                         translation_key='report_not_available')
             if automation:
                 return
             current = await self.hass.auth.async_get_user(user_id)
@@ -265,29 +268,35 @@ class EmailNativeCoordinator:
                     or policy['status'] != 'ready'
                     or not feature_access_allowed(policy['policy'], PURPOSE_FEATURES[row['kind']], 'execute',
                         user_id=user_id, is_active=current.is_active, is_admin=current.is_admin)):
-                raise HomeAssistantError('Email action unavailable')
+                raise HomeAssistantError('Email action unavailable', translation_domain=DOMAIN,
+                                         translation_key='report_not_available')
         await guard()
         selected = await self.storage.async_get_schedule(sid)
         await guard()
         if selected is None or selected.get('kind') != self.data[key]['kind']:
-            raise HomeAssistantError('Email schedule unavailable')
+            raise HomeAssistantError('Email schedule unavailable', translation_domain=DOMAIN,
+                                     translation_key='report_not_available')
         async def before_send():
             current = await self.storage.async_get_schedule(sid)
             await guard()
             if current != selected:
-                raise HomeAssistantError('Email schedule changed')
+                raise HomeAssistantError('Email schedule changed', translation_domain=DOMAIN,
+                                         translation_key='report_not_available')
         actor = user_id
         if automation and selected['kind'] == 'energy_report':
             service = bucket.get('energy_analysis')
             if service is None:
-                raise HomeAssistantError('Email action unavailable')
+                raise HomeAssistantError('Email action unavailable', translation_domain=DOMAIN,
+                                         translation_key='report_not_available')
             actor = service._automation_actor()
         try:
-            return await async_send_now(self.hass, kind=selected['kind'], cadence=selected['cadence'],
-                recipients=selected.get('recipients') or [], actor=actor,
-                before_send=before_send, attempt_schedule_id=sid)
-        except Exception:
-            raise HomeAssistantError('Email attempt unavailable; check its status') from None
+            # Every caller has passed the checks above; a double tap joins the first send.
+            return await async_send_once(bucket, ('schedule', sid, user_id, smtp_revision, schedule_revision),
+                lambda: async_send_now(self.hass, kind=selected['kind'], cadence=selected['cadence'],
+                    recipients=selected.get('recipients') or [], actor=actor,
+                    before_send=before_send, attempt_schedule_id=sid))
+        except Exception as error:
+            raise action_error(error, 'attempt_unavailable') from None
         finally:
             self.async_request_refresh()
 

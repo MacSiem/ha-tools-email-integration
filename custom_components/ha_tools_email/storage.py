@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import re
+import shutil
 import uuid
 from copy import deepcopy
 from contextlib import contextmanager
@@ -29,7 +30,7 @@ from .tariff_profile_service import prepare_profile_edit, project_profile_state
 from .scheduler import normalize_schedule_calendar
 from .report_status import MAX_STATUS_SCHEDULES, project_report_status
 from .native_report_projection import project_native_reports
-from .history import HISTORY_SCHEMA, HISTORY_LIMIT, HISTORY_DAYS, clean_attempt, retained_attempts
+from .history import HISTORY_SCHEMA, HISTORY_LIMIT, HISTORY_DAYS, clean_attempt, history_clock, retained_attempts
 
 from .const import (
     DEFAULT_SCHEDULE_TIME,
@@ -69,12 +70,37 @@ class _ConfirmedStore(Store):
     EmailStorage serializes all calls through its existing lock.
     """
 
-    def __init__(self, hass: HomeAssistant, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, hass: HomeAssistant, *args: Any, keep_damaged: bool = False, **kwargs: Any) -> None:
         self._state_hass = hass
+        self._keep_damaged = keep_damaged
         self._confirming_write = False
         self._write_confirmed = False
         self._last_write_error: Exception | None = None
         super().__init__(hass, *args, **kwargs)
+
+    async def async_load(self) -> Any:
+        """Load the file, never treating an unread or damaged one as empty."""
+        data = await super().async_load()
+        path = getattr(self, "path", None)
+        manager = getattr(self, "_manager", None)
+        if data is None and path and manager is not None:
+            # HA lists .storage only at start, so it does not see a file restored later.
+            if await self._state_hass.async_add_executor_job(Path(path).is_file):
+                manager.async_invalidate(self.key)
+                data = await super().async_load()
+        if self._keep_damaged and data is not None and not isinstance(data, dict):
+            await self.async_keep_copy()
+            return None
+        return data
+
+    async def async_keep_copy(self) -> None:
+        """Keep unusable content beside the file before anything replaces it."""
+        path = Path(self.path)
+        copy = path.with_name(f"{path.name}.corrupt.{_now_iso()}")
+        if await self._state_hass.async_add_executor_job(_copy_file, path, copy):
+            _LOGGER.error("%s has unexpected content and starts empty; the old content is in %s", self.key, copy.name)
+        else:
+            _LOGGER.error("%s has unexpected content and starts empty", self.key)
 
     async def async_save_confirmed(self, data: dict[str, Any]) -> None:
         """Require a completed lower write before publishing logical state."""
@@ -133,7 +159,7 @@ class EmailStorage:
         """Bind storage to a Home Assistant instance."""
         self.hass = hass
         self._store: _ConfirmedStore = _ConfirmedStore(
-            hass, STORAGE_VERSION, STORAGE_KEY
+            hass, STORAGE_VERSION, STORAGE_KEY, keep_damaged=True
         )
         self._lock = asyncio.Lock()
         self._data: dict[str, Any] | None = None
@@ -487,7 +513,8 @@ class EmailStorage:
         """
         async with self._lock:
             data = await self._async_tariff_data_locked()
-            clock = now or datetime.now(timezone.utc)
+            # A send that started later can finish earlier; its record must stay.
+            clock = history_clock(data.get("attempt_history"), now or datetime.now(timezone.utc))
             entries = retained_attempts(data.get("attempt_history"), clock)
             clean = clean_attempt(attempt)
             if clean is None:
@@ -537,6 +564,18 @@ class EmailStorage:
             self._data = candidate
             self._smtp_revision += 1
             self._report_status_changed()
+
+    async def async_forget_password(self) -> None:
+        """Erase a stored password; a secrets.yaml reference holds nothing private."""
+        password = str((await self.async_get_smtp_config()).get("password") or "")
+        if not password or password.startswith("!secret "):
+            return
+        async with self._lock:
+            candidate = deepcopy(await self._ensure_loaded_locked())
+            candidate["smtp_config"]["password"] = ""
+            await self._store.async_save_confirmed(candidate)
+            self._data = candidate
+            self._smtp_revision += 1
 
     async def async_password_via_options(self) -> bool:
         """Return True when the stored password was entered through the options flow."""
@@ -803,6 +842,14 @@ class EmailStorage:
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _copy_file(source: Path, target: Path) -> bool:
+    """Copy with permissions. A failed copy raises, so nothing is overwritten."""
+    if not source.is_file():
+        return False
+    shutil.copy2(source, target)
+    return True
 
 
 def _read_legacy_config(path: Path) -> dict[str, Any] | None:

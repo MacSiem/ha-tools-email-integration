@@ -14,6 +14,7 @@ from tests.test_energy_analysis_service import service
 
 scheduler = importlib.import_module(service.__package__ + '.scheduler')
 periods = importlib.import_module(service.__package__ + '.report_window')
+sending = importlib.import_module(service.__package__ + '.sending')
 ROOT = Path(__file__).resolve().parents[1] / 'custom_components/ha_tools_email'
 UTC = timezone.utc
 
@@ -115,11 +116,13 @@ class DateWindowTest(unittest.TestCase):
 class SendWireTest(unittest.IsolatedAsyncioTestCase):
     async def test_ws_channels_additive_energy_only_and_unknown_no_replay(self):
         send=AsyncMock(return_value={'status':'accepted_by_notify'})
-        ns={'async_send_now':send,'__package__':service.__package__}
+        bucket={}
+        ns={'async_send_now':send,'__package__':service.__package__,'json':json,'_bucket':lambda hass:bucket,'DOMAIN':service.DOMAIN,
+            'MESSAGES':sending.MESSAGES,'async_send_once':sending.async_send_once,'failure_key':sending.failure_key}
         ns['refuse_not_loaded']=lambda *args: False
         handler=extract(ROOT/'websocket_api.py','_ws_send_now',ns)
         results,errors=[],[]
-        conn=types.SimpleNamespace(user=types.SimpleNamespace(id='real-admin'),send_result=lambda *a:results.append(a),send_error=lambda *a:errors.append(a))
+        conn=types.SimpleNamespace(user=types.SimpleNamespace(id='real-admin'),send_result=lambda *a:results.append(a),send_error=lambda *a,**k:errors.append(a))
         base={'id':1,'kind':'energy_report','cadence':'daily'}
         await handler(object(),conn,base)
         self.assertNotIn('channels',send.await_args.kwargs)
@@ -135,7 +138,7 @@ class SendWireTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_action_context_uses_private_actor_and_response_is_serializable(self):
         h=harness();send=AsyncMock(return_value={'status':'accepted_by_notify','channel':'persistent_notification','attempt_id':'a'})
-        ns={'hass':h.hass,'DOMAIN':service.DOMAIN,'ServiceValidationError':ValueError,'__package__':service.__package__}
+        ns={'hass':h.hass,'DOMAIN':service.DOMAIN,'ServiceValidationError':ValueError,'__package__':service.__package__,'clear_errors':sending.clear_errors}
         ns['require_loaded']=lambda hass: None
         handler=extract(ROOT/'__init__.py','handle_send_energy_report',ns)
         call=types.SimpleNamespace(context=types.SimpleNamespace(user_id=None),data={'date':'2026-01-10','targets':['persistent_notification']})
@@ -149,7 +152,9 @@ class SendWireTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(scheduler,'async_send_now',send):await handler(call)
         self.assertEqual('real-admin',send.await_args.kwargs['actor'])
         send.reset_mock();send.side_effect=TimeoutError('unknown native handoff')
-        with patch.object(scheduler,'async_send_now',send),self.assertRaises(TimeoutError):await handler(call)
+        from homeassistant.exceptions import HomeAssistantError
+        with patch.object(scheduler,'async_send_now',send),self.assertRaisesRegex(HomeAssistantError,'may have been sent') as shown:await handler(call)
+        self.assertNotIn('unknown native handoff',str(shown.exception))
         self.assertEqual(1,send.await_count)
 
     async def test_dated_send_forwards_window_and_real_clock_once_without_config_change(self):

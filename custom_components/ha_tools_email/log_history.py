@@ -34,6 +34,21 @@ def _hour(value):
     return int(value // 3600) * 3600
 
 
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _usable(raw):
+    """Shape read by the counters; anything else would fail there or count wrong."""
+    return (isinstance(raw, dict) and raw.get('schema') == 1
+            and isinstance(raw.get('hours'), dict) and isinstance(raw.get('coverage'), list)
+            and all(isinstance(pair, list) and len(pair) == 2 and all(map(_number, pair)) for pair in raw['coverage'])
+            and all(str(hour).isdecimal() and isinstance(groups, dict) and all(
+                isinstance(row, dict) and _number(row.get('count')) and isinstance(row.get('name'), str)
+                and isinstance(row.get('level'), str) for row in groups.values())
+                for hour, groups in raw['hours'].items()))
+
+
 class _Capture(logging.Handler):
     def __init__(self, owner, source):
         super().__init__(logging.WARNING)
@@ -54,7 +69,7 @@ class LogHistory:
     """One integration-owned handler, checkpoint and bounded hourly ledger."""
     def __init__(self, hass):
         self.hass = hass
-        self.store = _ConfirmedStore(hass, 1, 'ha_tools_email.log_history')
+        self.store = _ConfirmedStore(hass, 1, 'ha_tools_email.log_history', keep_damaged=True)
         self.data = {'schema': 1, 'hours': {}, 'coverage': []}
         self._lock = threading.Lock()
         self._io_lock = asyncio.Lock()
@@ -75,7 +90,7 @@ class LogHistory:
 
     async def async_start(self):
         raw = await self.store.async_load()
-        if isinstance(raw, dict) and raw.get('schema') == 1 and isinstance(raw.get('hours'), dict) and isinstance(raw.get('coverage'), list):
+        if _usable(raw):
             # Scrub legacy pre-release snapshots, preserving only aggregate fields.
             changed = False
             for groups in raw['hours'].values():
@@ -89,6 +104,8 @@ class LogHistory:
             if changed:
                 await self.store.async_save_confirmed(raw)
             self.data = raw
+        elif raw is not None:
+            await self.store.async_keep_copy()
         source = self.hass.data.get('system_log')
         if source is None or not hasattr(source, 'paths_re'):
             return

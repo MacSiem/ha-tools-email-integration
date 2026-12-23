@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.1 (2026-12-22)
+## 2.5.1 (2026-12-23)
 
 - Energy reports for a long period, such as a year, are computed much faster and no longer hold up Home Assistant while they are prepared. All values, including costs across tariff zones and clock changes, are the same as before.
 - The `ha_tools_email_schedules_changed` event is now small, so the Recorder no longer warns about its size when you have many schedules. It contains the action, the number of schedules, a revision and the ID of the changed schedule, and no longer the schedules themselves with their recipients. If your own automation read `schedules` from this event, read the list with `ha_tools_email/list_schedules` instead. Released HA Tools cards are not affected.
@@ -9,6 +9,17 @@
 - If the integration fails to start, everything that attempt started is stopped again, including the schedules. Settings, schedules and history are kept.
 - Schedules run only while the integration is loaded.
 - An unexpected error of the SMTP test is logged by its type only, so the log does not contain an address or server name.
+- A failed send now says what happened, in English or Polish: rejected login, refused recipients, no secure connection, no connection, or a connection lost while sending, when the message may have been sent. The server's own text, which can contain addresses, is no longer shown or logged by the integration's actions.
+- A message that could not reach the server, or that the server refused, is recorded as not sent instead of as an unknown result.
+- Messages sent at the same time are all kept in the attempt history.
+- A double tap or a held key on **Send now**, on the SMTP test and in the `send_now` action and command sends one message.
+- The SMTP test in **Configure** names a refused recipient, a partly accepted message and a lost connection instead of “could not connect” or “settings are incomplete”.
+- Line breaks in a subject become spaces, so such a message is sent. An address with a line break or an accented letter, and a login that SMTP cannot carry, are refused with a clear message that does not show the password.
+- An error in `secrets.yaml` no longer shows a part of that file.
+- Removing the integration erases the stored SMTP password. Other settings stay for adding it again; the README says how to delete them.
+- A settings file restored while Home Assistant runs is read instead of being replaced by an empty one, and unexpected content is kept as a copy.
+- On a phone, the energy report no longer cuts off “no data” in the cost column, and amounts in the Polish tariff rows no longer touch or break.
+- Polish texts use the menu names of Home Assistant.
 
 ## 2.5.0 (2026-12-06)
 
