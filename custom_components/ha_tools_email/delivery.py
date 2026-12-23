@@ -85,7 +85,11 @@ async def async_send_energy_channels(hass,storage,*,channels,cadence,actor=None,
     if service is None:
         raise RuntimeError('energy_analysis_not_ready')
     generation=bucket.get('schedule_generation',0)
-    revision=storage.current_schedule_revision
+    own_schedule=schedule_id if schedule_id is not None else attempt_schedule_id
+    def schedule_revision():
+        # Saving another schedule must not stop this report.
+        return storage.current_schedule_revision if own_schedule is None else storage.schedule_revision_of(own_schedule)
+    revision=schedule_revision()
     now=now or datetime.now(timezone.utc)
     if actor is None and expected_schedule is not None:
         actor=service._schedule_actor(expected_schedule,generation)
@@ -95,7 +99,7 @@ async def async_send_energy_channels(hass,storage,*,channels,cadence,actor=None,
         service._check_running()
         if (hass.data.get('ha_tools_email') is not bucket or bucket.get('storage') is not storage
             or bucket.get('energy_analysis') is not service or bucket.get('schedule_generation',0)!=generation
-            or storage.current_schedule_revision!=revision):
+            or schedule_revision()!=revision):
             raise RuntimeError('email_delivery_context_changed')
         if payload is not None and not service.context_is_current(payload):
             raise RuntimeError('energy_analysis_context_changed')

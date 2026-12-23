@@ -129,7 +129,7 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
                 from .sending import async_send_once, failure_key
 
                 async def prepare_test():
-                    to, subject, body, html = build_test_message(cfg)
+                    to, subject, body, html = build_test_message(cfg, self.hass.config.language)
                     return cfg, to, subject, body, html
 
                 try:

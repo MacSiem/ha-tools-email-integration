@@ -173,7 +173,7 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
             return {'subject': 'private subject', 'body': 'private body', 'html': None}
         # Keep actual service handlers; only their external preparation boundary is fake.
         s.async_get_smtp_config = config
-        hass = types.SimpleNamespace(async_add_executor_job=executor,
+        hass = types.SimpleNamespace(async_add_executor_job=executor, config=types.SimpleNamespace(language='en'),
                                      data={'ha_tools_email': {'storage': s, 'load_config': config, 'send_email': send}})
         module = ast.parse((ROOT / '__init__.py').read_text())
         register = next(n for n in module.body if isinstance(n, ast.AsyncFunctionDef) and n.name == '_async_register_services')
@@ -183,7 +183,7 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
                  or (isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == '_RECIPIENT_RE' for t in n.targets))] + nodes
         ns = {'hass': hass, 'storage': s, 'ServiceCall': object, '_send_email': send,
               'async_dispatch_attempt': history.async_dispatch_attempt,
-              'build_test_message': lambda cfg: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings', 're': __import__('re'), 'DOMAIN': 'ha_tools_email', 'ServiceValidationError': ValueError,
+              'build_test_message': lambda cfg, language: ('private@example.invalid', 'subject', 'body', None), 'SETTINGS_HINT': 'settings', 're': __import__('re'), 'DOMAIN': 'ha_tools_email', 'ServiceValidationError': ValueError,
               'require_loaded': lambda hass: None, 'clear_errors': load_sending().clear_errors,
               'async_send_once': load_sending().async_send_once}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), 'handlers', 'exec'), ns)
@@ -302,9 +302,10 @@ class OptionsDispatchTests(unittest.IsolatedAsyncioTestCase):
         package._list_secrets = lambda *args: []
         package._send_email = send
         package.async_update_password_issue = password_issue
-        package.build_test_message = lambda cfg: ('test@example.invalid', 'fixture subject', 'fixture body', None)
+        package.build_test_message = lambda cfg, language: ('test@example.invalid', 'fixture subject', 'fixture body', None)
         package.secret_reference = lambda key: key
-        hass = types.SimpleNamespace(async_add_executor_job=executor, data={'ha_tools_email': {'storage': s}})
+        hass = types.SimpleNamespace(async_add_executor_job=executor, data={'ha_tools_email': {'storage': s}},
+                                     config=types.SimpleNamespace(language='en'))
         flow = types.SimpleNamespace(hass=hass, flow_id='flow', async_create_entry=lambda **kwargs: kwargs)
         module = ast.parse((ROOT / 'config_flow.py').read_text())
         options = next(n for n in module.body if isinstance(n, ast.ClassDef) and any(isinstance(m, ast.AsyncFunctionDef) and m.name == 'async_step_init' for m in n.body))

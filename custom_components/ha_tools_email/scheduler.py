@@ -254,7 +254,9 @@ async def async_reload_schedules(hass: Any) -> None:
 
     bucket = hass.data.setdefault(DOMAIN, {})
     fire_lock = bucket.setdefault("schedule_fire_lock", asyncio.Lock())
-    generation = bucket["schedule_generation"] = bucket.get("schedule_generation", 0) + 1
+    # Only stopping the scheduler changes the generation. A saved schedule must not
+    # drop reports of other schedules that are due in the same minute and still wait.
+    generation = bucket.setdefault("schedule_generation", 1)
     consumed = bucket.setdefault("schedule_consumed_periods", {})
     for unsub in bucket.get(DATA_SCHEDULER_UNSUBS, []):
         unsub()
@@ -476,7 +478,8 @@ async def async_send_report(
     service = bucket.get('energy_analysis') if energy else None
     load_config, send = bucket[DATA_LOAD_CONFIG], bucket[DATA_SEND_EMAIL]
     smtp_revision = storage.current_smtp_revision if energy else None
-    schedule_revision = storage.current_schedule_revision if energy else None
+    own_schedule = schedule_id if schedule_id is not None else attempt_schedule_id
+    schedule_revision = schedule_revision_for(storage, own_schedule) if energy else None
     report_metadata = {}
     if energy:
         if service is None:
@@ -506,7 +509,7 @@ async def async_send_report(
             service._check_running()
             if (bucket.get('energy_analysis') is not service
                     or storage.current_smtp_revision != smtp_revision
-                    or storage.current_schedule_revision != schedule_revision):
+                    or schedule_revision_for(storage, own_schedule) != schedule_revision):
                 raise RuntimeError('email_delivery_context_changed')
 
     async def prepare():
@@ -582,6 +585,11 @@ async def async_send_report(
         "subject": payload["subject"],
         "recipient_count": len([item for item in to.split(",") if item.strip()]),
     }
+
+
+def schedule_revision_for(storage: Any, schedule_id: str | None) -> int:
+    """Revision of the sent schedule; a report without one follows every change."""
+    return storage.current_schedule_revision if schedule_id is None else storage.schedule_revision_of(schedule_id)
 
 
 def fire_period_key(

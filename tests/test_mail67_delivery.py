@@ -57,6 +57,8 @@ class ActualDeliveryTest(unittest.IsolatedAsyncioTestCase):
         h.now = datetime(2026,1,2,2,34,tzinfo=UTC)
         h.storage.current_smtp_revision = 0
         h.storage.current_schedule_revision = 0
+        h.schedule_revisions = {}
+        h.storage.schedule_revision_of = lambda key: h.schedule_revisions.get(key, 0)
         original_patches=h.patches
         def patches():
             stack=original_patches()
@@ -304,6 +306,27 @@ class ActualDeliveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(h.queries), 4)
         self.assertTrue(all(0 < (end-start).total_seconds() <= 168*3600 for _,start,end in h.queries))
 
+
+    async def test_saving_another_schedule_does_not_stop_a_scheduled_energy_report(self):
+        for channels in (None, ['email']):
+            for saved, sends in (('other', 1), ('s', 0)):
+                h,sent=self.fixture()
+                expected={'id':'s','kind':'energy_report','cadence':'daily','enabled':True}
+                async def load():
+                    # What saving a schedule does to the runtime while this report is being prepared.
+                    h.storage.current_schedule_revision += 1
+                    h.schedule_revisions[saved] = h.storage.current_schedule_revision
+                    return {'default_recipient':'synthetic@example.invalid'}
+                h.hass.data[service.DOMAIN]['load_config']=AsyncMock(side_effect=load)
+                h.storage.async_get_schedule=AsyncMock(return_value=deepcopy(expected))
+                with self.subTest(saved=saved,channels=channels),h.patches():
+                    send=scheduler.async_send_report(h.hass,h.storage,kind='energy_report',cadence='daily',
+                        recipients=[],now=h.now,schedule_id='s',expected_schedule=expected,channels=channels)
+                    if sends:
+                        await send
+                    else:
+                        with self.assertRaises(RuntimeError):await send
+                    self.assertEqual(sends,len(sent))
 
     async def test_log_path_keeps_config_before_composer_without_energy_io(self):
         h,sent=self.fixture();events=[]

@@ -218,7 +218,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             raise OSError('unknown SMTP outcome')
         return {'history_status': 'unavailable'}
 
-    async def test_duplicate_and_reload_and_stop_invalidate_queued_callbacks(self):
+    async def test_duplicate_is_dropped_reload_keeps_waiting_callbacks_and_stop_invalidates_them(self):
         await self.s.async_reload_schedules(self.hass)
         callback = self.callbacks[0]
         due = datetime(2026, 10, 12, 22, 30, tzinfo=UTC)
@@ -227,11 +227,16 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual('daily:2026-10-13', await self.storage.async_get_last_fired('one'))
         await self.s.async_reload_schedules(self.hass)
         self.assertEqual(1, len(self.unsubscribed))
+        # Saving any schedule reloads all of them; a report that is already due and
+        # waits must still be sent, once, also when the new tracker fires too.
         await callback(due + timedelta(days=1))
-        self.assertEqual(1, len(self.sends))
-        self.s.async_stop_scheduler(self.hass)
+        self.assertEqual(2, len(self.sends))
         await self.callbacks[-1](due + timedelta(days=1))
-        self.assertEqual(1, len(self.sends))
+        self.assertEqual(2, len(self.sends))
+        self.s.async_stop_scheduler(self.hass)
+        await callback(due + timedelta(days=2))
+        await self.callbacks[-1](due + timedelta(days=2))
+        self.assertEqual(2, len(self.sends))
         self.assertEqual(2, len(self.unsubscribed))
 
     async def test_edited_deleted_disabled_and_wrong_minute(self):

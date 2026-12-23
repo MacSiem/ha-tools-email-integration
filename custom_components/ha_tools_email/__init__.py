@@ -8,6 +8,7 @@ import inspect
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from html import escape
 from pathlib import Path
 
 import voluptuous as vol
@@ -146,7 +147,7 @@ def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str
             pass
 
 
-def build_test_message(cfg: dict) -> tuple[str, str, str, str]:
+def build_test_message(cfg: dict, language: str | None = None) -> tuple[str, str, str, str]:
     """Return (recipient, subject, body, html) for an SMTP test message."""
     to = (
         cfg.get("default_recipient", "")
@@ -154,12 +155,22 @@ def build_test_message(cfg: dict) -> tuple[str, str, str, str]:
         or cfg.get("username", "")
     )
     now = dt_util.now().strftime("%Y-%m-%d %H:%M:%S %Z")
-    subject = f"\u2705 HA Tools \u2014 SMTP Test ({now})"
-    body = f"SMTP is configured correctly.\nServer: {cfg.get('server')}:{cfg.get('port')}\nTime: {now}"
+    server = f"{cfg.get('server')}:{cfg.get('port')}"
+    polish = str(language or "").lower().startswith("pl")
+    if polish:
+        subject = f"\u2705 HA Tools \u2014 test SMTP ({now})"
+        heading, works = "Test SMTP udany", "Wysyłka przez serwer SMTP działa."
+        server_label, time_label = "Serwer", "Czas"
+    else:
+        subject = f"\u2705 HA Tools \u2014 SMTP Test ({now})"
+        heading, works = "SMTP Test OK", "SMTP is configured correctly."
+        server_label, time_label = "Server", "Time"
+    body = f"{works}\n{server_label}: {server}\n{time_label}: {now}"
     html = (
-        f"<h2 style='color:#10b981'>\u2705 SMTP Test OK</h2>"
-        f"<p>Server: <code>{cfg.get('server')}:{cfg.get('port')}</code></p>"
-        f"<p>Time: {now}</p>"
+        f"<h2 style='color:#10b981'>\u2705 {heading}</h2>"
+        f"<p>{works}</p>"
+        f"<p>{server_label}: <code>{escape(server)}</code></p>"
+        f"<p>{time_label}: {now}</p>"
         f"<hr><p style='font-size:11px;color:#999'>HA Tools Email v{VERSION}</p>"
     )
     return to, subject, body, html
@@ -401,7 +412,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         require_loaded(hass)
         async def prepare():
             cfg = await storage.async_get_smtp_config()
-            to, subject, body, html = build_test_message(cfg)
+            to, subject, body, html = build_test_message(cfg, hass.config.language)
             if not to:
                 raise user_error("smtp_not_configured")
             return cfg, to, subject, body, html

@@ -10,8 +10,8 @@ class _ScheduleActor:
         self.service=service
         self.storage=service.storage
         self.generation=generation
-        self.revision=service.storage.current_schedule_revision
         self.schedule=deepcopy(schedule)
+        self.revision=service.storage.schedule_revision_of(self.schedule.get('id'))
         self.token=uuid4().hex
 
     def __reduce__(self):
@@ -25,7 +25,7 @@ class _ScheduleActor:
         bucket=self.service.hass.data.get('ha_tools_email',{})
         if (self.storage is not self.service.storage or
                 bucket.get('schedule_generation',0) != self.generation or
-                self.storage.current_schedule_revision != self.revision or
+                self.storage.schedule_revision_of(self.schedule.get('id')) != self.revision or
                 self.schedule.get('kind') != 'energy_report' or
                 not self.schedule.get('id') or not self.schedule.get('enabled',True)):
             raise RuntimeError('schedule_actor_expired')

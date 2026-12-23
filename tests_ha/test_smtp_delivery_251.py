@@ -8,6 +8,7 @@ import logging
 import smtplib
 import ssl
 import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -360,3 +361,67 @@ async def test_restart_between_saving_the_period_and_sending_never_sends_it_twic
         async_fire_time_changed(hass)
         await hass.async_block_till_done(wait_background_tasks=True)
         assert len(server.messages) == 1
+
+
+@pytest.mark.parametrize("saved", ["the one being sent", "a new one", "a waiting one", "a deleted one"])
+async def test_saving_a_schedule_keeps_other_reports_due_in_the_same_minute(
+        hass, hass_storage, hass_ws_client, hass_admin_user, freezer, saved):
+    await hass.config.async_set_time_zone("Europe/Warsaw")
+    freezer.move_to("2026-12-23T06:29:50+00:00")
+    rows = [{"id": key, "kind": "log_digest", "cadence": cadence, "time": "07:30", "enabled": True,
+             "recipients": [f"{key}@example.invalid"], **extra}
+            for key, cadence, extra in (("a", "daily", {}), ("b", "daily", {}), ("c", "weekly", {"weekday": 2}))]
+    with SmtpStub(login=(USER, PASSWORD), delay=0.4) as server:
+        _, storage = await _start(hass, hass_storage, server, schedules=rows)
+        # The clock is moved, so the login has to be made at the test's own time.
+        login = await hass.auth.async_create_refresh_token(hass_admin_user, "https://example.invalid/")
+        client = await hass_ws_client(hass, hass.auth.async_create_access_token(login))
+        freezer.move_to("2026-12-23T06:30:00+00:00")
+        async_fire_time_changed(hass)
+        for _ in range(500):  # Real time in a thread: the event loop's own clock is frozen here.
+            if server.connections:
+                break
+            await hass.async_add_executor_job(time.sleep, 0.01)
+        assert server.connections == 1
+        # The save comes a few seconds into the minute, so the new trackers wait for the next one.
+        freezer.move_to("2026-12-23T06:30:05+00:00")
+        fired = [key for key in "abc" if await storage.async_get_last_fired(key)]
+        assert len(fired) == 1
+        waiting = [key for key in "abc" if key not in fired]
+        target = {"the one being sent": fired[0], "a new one": "new"}.get(saved, waiting[0])
+        if saved == "a deleted one":
+            await client.send_json_auto_id({"type": f"{DOMAIN}/set_schedule", "action": "delete", "schedule_id": target})
+        else:
+            await client.send_json_auto_id({"type": f"{DOMAIN}/set_schedule", "schedule": {
+                "id": target, "kind": "log_digest", "cadence": "daily", "time": "07:30",
+                "recipients": [f"{target}-edited@example.invalid"]}})
+        assert (await client.receive_json())["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        freezer.move_to("2026-12-23T06:31:00+00:00")
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    sent = [address.partition("@")[0] for row in server.messages for address in row["to"]]
+    expected = {"a", "b", "c"} - ({target} if "waiting" in saved or "deleted" in saved else set())
+    if saved == "a waiting one":
+        expected.add(f"{target}-edited")
+    assert sorted(sent) == sorted(expected)
+
+
+@pytest.mark.parametrize(("language", "subject", "text"), [
+    ("pl", "test SMTP", ["Wysyłka przez serwer SMTP działa.", "Serwer: ", "Czas: "]),
+    ("en", "SMTP Test", ["SMTP is configured correctly.", "Server: ", "Time: "])])
+@pytest.mark.parametrize("way", ["action", "options"])
+async def test_test_mail_uses_the_home_assistant_language(hass, hass_storage, language, subject, text, way):
+    hass.config.language = language
+    with SmtpStub(login=(USER, PASSWORD)) as server:
+        entry, _ = await _start(hass, hass_storage, server)
+        if way == "action":
+            await hass.services.async_call(DOMAIN, "test", {}, blocking=True)
+        else:
+            await _options(hass, entry, {**FORM, "port": server.port, "default_recipient": TO})
+    message = _message(server.messages[0])
+    plain, html = (part.get_content() for part in message.iter_parts())
+    assert subject in message["Subject"]
+    assert all(part in plain for part in text) and text[0] in html
+    if language == "pl":
+        assert not any(word in plain + html for word in ("Server", "Time", "configured", "OK"))

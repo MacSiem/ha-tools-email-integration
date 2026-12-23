@@ -245,7 +245,7 @@ class EmailNativeCoordinator:
         policy = await self.storage.async_get_feature_access()
         bucket = self.hass.data.get(DOMAIN, {})
         sid = self.identities.get(key)
-        smtp_revision, schedule_revision = self.storage.current_smtp_revision, self.storage.current_schedule_revision
+        smtp_revision, schedule_revision = self.storage.current_smtp_revision, self.storage.schedule_revision_of(sid)
         generation = bucket.get('schedule_generation')
         selected = None
         async def guard():
@@ -254,7 +254,7 @@ class EmailNativeCoordinator:
                     or bucket.get('email_native') is not self or bucket.get('storage') is not self.storage
                     or self.storage.current_feature_access_revision != policy['revision']
                     or self.storage.current_smtp_revision != smtp_revision
-                    or self.storage.current_schedule_revision != schedule_revision
+                    or self.storage.schedule_revision_of(sid) != schedule_revision
                     or generation != bucket.get('schedule_generation')
                     or row is None or self.identities.get(key) != sid):
                 raise HomeAssistantError('Email action unavailable', translation_domain=DOMAIN,

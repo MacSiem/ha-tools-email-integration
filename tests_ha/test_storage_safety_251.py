@@ -103,3 +103,21 @@ async def test_removal_keeps_a_secrets_reference(hass, hass_storage):
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert hass_storage[STORAGE_KEY]["data"]["smtp_config"]["password"] == "!secret smtp"
+
+
+@pytest.mark.parametrize("damaged_now", [False, True])
+async def test_removal_erases_the_password_from_copies_of_the_settings(hass, folder, damaged_now):
+    _write(folder, STORAGE_KEY, ["CANARY-stored"] if damaged_now else
+           {**SETTINGS, "smtp_config": {**SMTP_FORM, "password": "!secret smtp"}})
+    (folder / f"{STORAGE_KEY}.corrupt.2026-12-01T10:00:00+00:00").write_text('{"password": "CANARY-stored"')
+    for other in ("other_tool.storage.corrupt.2026-12-01T10:00:00+00:00", f"{LOG_KEY}.corrupt.2026-12-01",
+                  f"{STORAGE_KEY}_backup"):
+        (folder / other).write_text("not ours to delete")
+    entry, _ = await _add(hass)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not list(folder.glob(f"{STORAGE_KEY}.corrupt.*"))
+    assert "CANARY-stored" not in "".join(path.read_text() for path in folder.iterdir())
+    assert sum(path.read_text() == "not ours to delete" for path in folder.iterdir()) == 3
+    if not damaged_now:
+        assert json.loads((folder / STORAGE_KEY).read_text())["data"]["smtp_config"]["password"] == "!secret smtp"

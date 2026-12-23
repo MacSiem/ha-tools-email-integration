@@ -73,6 +73,7 @@ class _ConfirmedStore(Store):
     def __init__(self, hass: HomeAssistant, *args: Any, keep_damaged: bool = False, **kwargs: Any) -> None:
         self._state_hass = hass
         self._keep_damaged = keep_damaged
+        self.damaged = False
         self._confirming_write = False
         self._write_confirmed = False
         self._last_write_error: Exception | None = None
@@ -90,6 +91,7 @@ class _ConfirmedStore(Store):
                 data = await super().async_load()
         if self._keep_damaged and data is not None and not isinstance(data, dict):
             await self.async_keep_copy()
+            self.damaged = True
             return None
         return data
 
@@ -167,6 +169,7 @@ class EmailStorage:
         self._book_pending = 0
         self._smtp_revision = 0
         self._schedule_revision = 0
+        self._schedule_revisions: dict[str, int] = {}
         self._report_status_pending = 0
         self._report_status_tasks = set()
 
@@ -538,6 +541,10 @@ class EmailStorage:
     def current_schedule_revision(self):
         return self._schedule_revision
 
+    def schedule_revision_of(self, schedule_id: str) -> int:
+        """Changes when this one schedule is saved or deleted."""
+        return self._schedule_revisions.get(schedule_id, 0)
+
     @property
     def current_smtp_revision(self):
         """Process-local, secret-free confirmed SMTP configuration generation."""
@@ -568,14 +575,17 @@ class EmailStorage:
     async def async_forget_password(self) -> None:
         """Erase a stored password; a secrets.yaml reference holds nothing private."""
         password = str((await self.async_get_smtp_config()).get("password") or "")
-        if not password or password.startswith("!secret "):
-            return
         async with self._lock:
-            candidate = deepcopy(await self._ensure_loaded_locked())
-            candidate["smtp_config"]["password"] = ""
-            await self._store.async_save_confirmed(candidate)
-            self._data = candidate
-            self._smtp_revision += 1
+            # A damaged file is still on disk until something is saved over it.
+            if (password and not password.startswith("!secret ")) or getattr(self._store, "damaged", False):
+                candidate = deepcopy(await self._ensure_loaded_locked())
+                if password and not password.startswith("!secret "):
+                    candidate["smtp_config"]["password"] = ""
+                await self._store.async_save_confirmed(candidate)
+                self._data = candidate
+                self._smtp_revision += 1
+            # Copies of a damaged settings file cannot be edited reliably, so they go.
+            await self.hass.async_add_executor_job(_remove_settings_copies, Path(self._store.path))
 
     async def async_password_via_options(self) -> bool:
         """Return True when the stored password was entered through the options flow."""
@@ -683,6 +693,7 @@ class EmailStorage:
             await self._store.async_save_confirmed(candidate)
             self._data = candidate
             self._schedule_revision += 1
+            self._schedule_revisions[schedule_id] = self._schedule_revision
             self._report_status_changed()
             return deepcopy(clean)
 
@@ -702,6 +713,7 @@ class EmailStorage:
                 await self._store.async_save_confirmed(data)
                 self._data = data
                 self._schedule_revision += 1
+                self._schedule_revisions[schedule_id] = self._schedule_revision
                 self._report_status_changed()
             return removed
 
@@ -850,6 +862,12 @@ def _copy_file(source: Path, target: Path) -> bool:
         return False
     shutil.copy2(source, target)
     return True
+
+
+def _remove_settings_copies(path: Path) -> None:
+    """Delete copies of the damaged settings file made here or by HA's own Store."""
+    for copy in path.parent.glob(f"{path.name}.corrupt.*"):
+        copy.unlink(missing_ok=True)
 
 
 def _read_legacy_config(path: Path) -> dict[str, Any] | None:
