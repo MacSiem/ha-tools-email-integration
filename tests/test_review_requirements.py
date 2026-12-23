@@ -147,7 +147,7 @@ class ReviewRequirementTests(unittest.TestCase):
     def test_declared_floor_and_brand_assets_match_review(self) -> None:
         hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
 
-        self.assertEqual(hacs["homeassistant"], "2024.7.0")
+        self.assertEqual(hacs["homeassistant"], "2025.1.0")
         self.assertFalse((BRAND_PATH / "logo.png").exists())
         self.assertFalse((BRAND_PATH / "logo@2x.png").exists())
 

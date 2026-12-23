@@ -20,10 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - core: '2024.7.0'
+          - core: '2025.1.0'
             python: '3.12'
-            harness: '0.13.144'
-            extra: 'josepy==1.14.0'
+            harness: '0.13.201'
+            extra: 'josepy<2'
           - core: '2026.10.1'
             python: '3.14'
             harness: '0.13.372'
@@ -39,7 +39,7 @@ jobs:
         env:
           # Reconstruct Core's declared minimum-version environment. ACME2.x
           # additionally needs pre-2.0 josepy (ComparableX509 was removed).
-          PIP_CONSTRAINT: ${{ matrix.core == '2024.7.0' && 'https://raw.githubusercontent.com/home-assistant/core/2024.7.0/homeassistant/package_constraints.txt' || '' }}
+          PIP_CONSTRAINT: ${{ matrix.core == '2025.1.0' && 'https://raw.githubusercontent.com/home-assistant/core/2025.1.0/homeassistant/package_constraints.txt' || '' }}
         run: |
           pip install "pytest-homeassistant-custom-component==${{ matrix.harness }}" "habluetooth<10" ${{ matrix.extra }}
           python - <<'PYVER'
