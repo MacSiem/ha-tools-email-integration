@@ -16,7 +16,7 @@ Energy analysis, reports and optional email delivery for Home Assistant. Read en
 
 Log Digest keeps 33 days of local aggregate warning and error counts and marks gaps in observation. Details from the current Home Assistant log are shown separately. Polish and English report text follows the recipient presentation settings.
 
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.7+-blue.svg?logo=homeassistant)](https://www.home-assistant.io/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Version](https://img.shields.io/github/v/release/MacSiem/ha-tools-email-integration)](https://github.com/MacSiem/ha-tools-email-integration/releases)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.1+-blue.svg?logo=homeassistant)](https://www.home-assistant.io/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Version](https://img.shields.io/github/v/release/MacSiem/ha-tools-email-integration)](https://github.com/MacSiem/ha-tools-email-integration/releases)
 
 Part of the [HA Tools](https://github.com/MacSiem) ecosystem.
 
@@ -126,19 +126,11 @@ The read-only `ha_tools_email/energy_report` endpoint returns HTML, text and CSV
 
 The report places a published comparison beside the energy total and an effective tariff price beside cost when available. Its zone legend and **From / To** composition bars use proven complete breakdowns; partial or overlapping data stays unavailable. HTML and plain text use localized, readable numbers throughout: one decimal for kWh, two for amounts and whole percentages. Rates retain up to four decimals when needed; tiny nonzero values use explicit bounds rather than looking like measured zero. The CSV export in HA includes a `raw_json` column: parse each cell as JSON to recover the original producer value and type, while `value` remains localized and readable. The export is not added as an email attachment. Repeated local hours at the daylight-saving transition include their numeric UTC offsets.
 
-![Polish dark HA report preview: zone legend and complete From/To composition bars](docs/screenshots/energy-report-flow-pl-dark.png)
+The images show the report as version 2.5.1 builds it, opened in a browser at phone width with the dark appearance and sample data. Mail clients can display it a little differently.
 
-[Capture provenance](docs/screenshots/provenance.json). This is an HA preview with synthetic measurements; no email was sent.
+![Polish report: consumption by hour with tariff zones](docs/screenshots/energy-report-chart-pl-dark.png)
 
-Client checks apply to their recorded artifacts and scope. Earlier Polish and English full-body checks retain the unchanged sections through the recorded HTML comparison. Batch 168 separately checked the changed chart markers and English rate spacing in Gmail Android Light/Dark, Gmail iOS Dark, Apple Mail Dark using local MIME, and Gmail web with a light message body. Local previews and SMTP acceptance do not establish client rendering or Inbox placement.
-
-![Recorded Polish cost and rate tables in Gmail Android Dark, synthetic data](docs/screenshots/energy-report-costs-pl-gmail-dark.png)
-
-This unedited Gmail capture uses synthetic measurements. [Capture details](docs/screenshots/provenance.json) distinguish client validation from the earlier HA preview.
-
-The recorded Polish Gmail capture below retains its original renderer and scope; the current marker correction is shown in the English iOS capture further below:
-
-![Previous-period ticks and tariff zones in Gmail Android Dark, synthetic data](docs/screenshots/energy-report-chart-pl-gmail-dark.png)
+![Polish report: costs and rates](docs/screenshots/energy-report-costs-pl-dark.png)
 
 ## Services
 
@@ -367,17 +359,11 @@ action:
       max_entries: 200
 ```
 
-The English tariff rows also remain readable in the current narrow Gmail layout, with energy, share, amount and complete rate units separated:
+The same report in English, with sample data:
 
-![English tariff zones in actual Gmail Android Dark, synthetic daily report](docs/screenshots/energy-report-zones-en-gmail-dark.png)
+![English report: consumption by hour with tariff zones](docs/screenshots/energy-report-chart-en-dark.png)
 
-![English cost components and complete rate units in actual Gmail Android Dark](docs/screenshots/energy-report-rates-en-gmail-dark.png)
-
-Previous-period markers also retain readable foreground ink in Gmail on iOS with the system Dark appearance:
-
-![Current previous-period markers in actual Gmail iOS Dark, synthetic daily report](docs/screenshots/energy-report-chart-en-gmail-ios-dark.png)
-
-These unedited screenshots retain their individual sources: the English tariff-zone image is from batch 167 on Samsung A71; the lower rate table is from batch 168 on that device; the chart is from batch 168 on iOS. The affected Android sections were checked in Light and Dark. [Capture provenance](docs/screenshots/provenance.json) preserves each renderer, fixture and client. Batch 168 was confirmed in QA A and QA B Inbox; SMTP acceptance alone does not establish delivery to QA C.
+![English report: costs and rates](docs/screenshots/energy-report-costs-en-dark.png)
 
 ## Shared Energy snapshot and entities
 
@@ -780,8 +766,9 @@ The send fails with an error that the password could not be read from
 `secrets.yaml`, and nothing is sent. The error does not show the file's content.
 
 **What happens when I remove the integration?**
-The SMTP password is erased from Home Assistant's storage and the integration's
-notices are removed. The other settings (server, sender, recipients, schedules,
+The SMTP password is erased from Home Assistant's storage, copies of a damaged
+settings file (`ha_tools_email.storage.corrupt.*`) are deleted because they can
+contain it, and the integration's notices are removed. The other settings (server, sender, recipients, schedules,
 tariffs, attempt history and log counters) stay in `<config>/.storage`, so adding
 the integration again brings them back; enter the password again in
 **Configure**. A password kept in `secrets.yaml` is yours and is not touched.
@@ -792,7 +779,8 @@ backups still contain what was saved when they were made.
 **What if a settings file is damaged?**
 If a file in `.storage` has unexpected content, it is copied to a file with
 `.corrupt.` in its name before the integration starts with empty settings, and
-the log says so. The copy can contain the SMTP password.
+the log says so. The copy can contain the SMTP password; removing the integration
+deletes copies of the settings file.
 
 **Which cards use this integration?**
 `ha-log-email` and `ha-energy-email` from their HA Tools frontend packages call

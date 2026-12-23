@@ -16,10 +16,14 @@
 - The SMTP test in **Configure** names a refused recipient, a partly accepted message and a lost connection instead of “could not connect” or “settings are incomplete”.
 - Line breaks in a subject become spaces, so such a message is sent. An address with a line break or an accented letter, and a login that SMTP cannot carry, are refused with a clear message that does not show the password.
 - An error in `secrets.yaml` no longer shows a part of that file.
-- Removing the integration erases the stored SMTP password. Other settings stay for adding it again; the README says how to delete them.
+- Removing the integration erases the stored SMTP password, also from copies of a damaged settings file. Other settings stay for adding it again; the README says how to delete them.
 - A settings file restored while Home Assistant runs is read instead of being replaced by an empty one, and unexpected content is kept as a copy.
 - On a phone, the energy report no longer cuts off “no data” in the cost column, and amounts in the Polish tariff rows no longer touch or break.
+- Saving or deleting a schedule no longer drops reports of other schedules that are due in the same minute and wait to be sent.
+- The SMTP test message is in the language of Home Assistant, English or Polish.
 - Polish texts use the menu names of Home Assistant.
+- The minimum version is now Home Assistant 2025.1. This is the oldest version on which 2.5.1 was tested; older versions stay on 2.5.0.
+- The images in the README show the current reports.
 
 ## 2.5.0 (2026-12-06)
 
