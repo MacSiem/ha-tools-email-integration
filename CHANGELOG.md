@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.1 (2026-12-23)
+## 2.5.1 (2026-12-24)
 
 - Energy reports for a long period, such as a year, are computed much faster and no longer hold up Home Assistant while they are prepared. All values, including costs across tariff zones and clock changes, are the same as before.
 - The `ha_tools_email_schedules_changed` event is now small, so the Recorder no longer warns about its size when you have many schedules. It contains the action, the number of schedules, a revision and the ID of the changed schedule, and no longer the schedules themselves with their recipients. If your own automation read `schedules` from this event, read the list with `ha_tools_email/list_schedules` instead. Released HA Tools cards are not affected.
@@ -23,6 +23,8 @@
 - The SMTP test message is in the language of Home Assistant, English or Polish.
 - Polish texts use the menu names of Home Assistant.
 - The minimum version is now Home Assistant 2025.1. This is the oldest version on which 2.5.1 was tested; older versions stay on 2.5.0.
+- Log Digest lists the same problem once instead of once for every hour, with its real text, count and first and last time. The most severe problems come first, then the most frequent. “Unique problems” counts them the same way.
+- The log text in the report is shortened and passwords, tokens, keys, email addresses and values in links are now hidden, as IP addresses were before. The text is not saved: for a problem that has not come back since Home Assistant restarted, the report says that the text is not available. The saved history has the same format as in 2.5.0.
 - The images in the README show the current reports.
 
 ## 2.5.0 (2026-12-06)

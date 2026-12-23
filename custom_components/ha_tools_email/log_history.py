@@ -6,10 +6,9 @@ written. A crash can lose the uncheckpointed tail, never turn it into zeroes.
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import logging
 import threading
+from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
@@ -18,11 +17,13 @@ from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.core import CoreState, callback
 from homeassistant.helpers.event import async_track_time_interval
 
+from .log_text import fingerprint, short_message
 from .storage import _ConfirmedStore
 
 RETENTION = timedelta(days=33)  # >= 31 calendar days including DST
 MAX_PENDING = 4096
 MAX_GROUPS_PER_HOUR = 128
+MAX_MESSAGES = 2048  # shortened texts kept in memory only, about 1 MB at most
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -75,6 +76,7 @@ class LogHistory:
         self._io_lock = asyncio.Lock()
         self._stop_lock = asyncio.Lock()
         self._pending = []
+        self._messages = OrderedDict()
         self._lost = None
         self._since = None
         self._handler = None
@@ -135,20 +137,30 @@ class LogHistory:
             _LOGGER.warning('Log history checkpoint unavailable; coverage may be incomplete')
 
     def capture(self, entry):
+        # Private values are hidden before the text is kept, in memory only.
+        key, message = fingerprint(entry), short_message(entry)
         with self._lock:
+            if message:
+                self._messages[key] = message
+                self._messages.move_to_end(key)
+                if len(self._messages) > MAX_MESSAGES:
+                    self._messages.popitem(last=False)
             if len(self._pending) >= MAX_PENDING:
                 self._lost = self._lost or float(entry['timestamp'])
                 return
-            # Fingerprint source/exception without retaining either or message text.
-            identity = json.dumps([entry.get('name'), entry.get('level'), entry.get('source'),
-                                   entry.get('exception')], ensure_ascii=False, default=str)
+            # The saved history has the fingerprint, never source, exception or text.
             self._pending.append({'timestamp': entry['timestamp'],
                 'name': str(entry.get('name') or 'unknown')[:512],
                 'level': str(entry.get('level') or 'UNKNOWN')[:32],
-                'fingerprint': hashlib.sha256(identity.encode('utf-8', 'replace')).hexdigest()})
+                'fingerprint': key})
         # Logging can run in any thread; listeners run in the event loop.
         for listener in tuple(self._capture_listeners):
             self.hass.loop.call_soon_threadsafe(listener)
+
+    def messages(self):
+        """Latest text of each problem seen since Home Assistant started."""
+        with self._lock:
+            return dict(self._messages)
 
     def lost(self, stamp):
         with self._lock:
@@ -272,14 +284,15 @@ class LogHistory:
                               if start <= stamp + int(minute) * 60 and stamp + (int(minute) + 1) * 60 <= end]
                     count = sum(value for _, value in chosen)
                     observed = max((minute + 59 for minute, _ in chosen), default=None)
+                    first = min((minute for minute, _ in chosen), default=None)
                     if row.get('legacy_count'):
                         if start <= stamp and stamp + 3600 <= end:
                             count += row['legacy_count']
-                            observed = stamp + 3599
+                            first, observed = stamp, stamp + 3599
                         else:
                             legacy_partial = True
                 elif start <= stamp and stamp + 3600 <= end:
-                    count, observed = row['count'], stamp + 3599
+                    count, first, observed = row['count'], stamp, stamp + 3599
                 else:
                     legacy_partial = True
                     continue
@@ -287,7 +300,7 @@ class LogHistory:
                     # Minute counts allow accurate interval edges while the
                     # durable identity and retention remain hourly aggregates.
                     rows.append({'name': row['name'], 'level': row['level'], 'count': count,
-                                 'id': f'{hour}:{key}', 'timestamp': observed})
+                                 'id': f'{hour}:{key}', 'first_occurred': first, 'timestamp': observed})
         covered = sum(max(0, min(end, b) - max(start, a)) for a, b in self.data['coverage'])
         complete = (end > start and start % 60 == 0 and end % 60 == 0 and not legacy_partial
                     and covered >= end - start - 0.001)

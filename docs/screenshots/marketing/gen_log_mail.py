@@ -23,12 +23,12 @@ class History:
     data = {'schema': 1, 'hours': {}, 'coverage': [[(now - timedelta(days=3)).timestamp(), now.timestamp()]]}
     async def async_checkpoint(self): pass
     async def async_query(self, start, end): return await L.LogHistory.async_query(self, start, end)
-for number, e in enumerate(entries):
+for e in entries:
     # Spread each problem's count evenly over the hours in which it occurred.
     hours = sorted({int((e['first_occurred'] + (e['timestamp'] - e['first_occurred']) * i / max(1, e['count'] - 1)) // 3600) * 3600 for i in range(e['count'])})
     for i, hour in enumerate(hours):
         count = e['count'] // len(hours) + (i < e['count'] % len(hours))
-        History.data['hours'].setdefault(str(hour), {})[f'g{number}'] = {'name': e['name'], 'level': e['level'], 'count': count, 'minutes': {'7': count}}
+        History.data['hours'].setdefault(str(hour), {})[L.fingerprint(e)] = {'name': e['name'], 'level': e['level'], 'count': count, 'minutes': {'7': count}}
 class Storage:
     async def async_get_digest_state(self, *_): return {}
 language = sys.argv[3] if len(sys.argv) > 3 else 'en'

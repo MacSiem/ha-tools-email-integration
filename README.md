@@ -14,7 +14,7 @@
 
 Energy analysis, reports and optional email delivery for Home Assistant. Read energy reports inside HA without SMTP. Configure SMTP when you want to send mail or enable a mail schedule. Existing HA Tools service calls and server-side log digests remain supported.
 
-Log Digest keeps 33 days of local aggregate warning and error counts and marks gaps in observation. Details from the current Home Assistant log are shown separately. Polish and English report text follows the recipient presentation settings.
+Log Digest keeps 33 days of local aggregate warning and error counts and marks gaps in observation. The same problem is one position in the list, with its text, count and first and last time; the most severe and most frequent come first. Polish and English report text follows the recipient presentation settings.
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.1+-blue.svg?logo=homeassistant)](https://www.home-assistant.io/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Version](https://img.shields.io/github/v/release/MacSiem/ha-tools-email-integration)](https://github.com/MacSiem/ha-tools-email-integration/releases)
 
@@ -438,8 +438,11 @@ in the report. Repairs clear after a new reading confirms recovery.
 Log Digest uses local hour aggregates with minute resolution at the cutoff.
 History survives a normal restart. If a crash loses the latest unwritten
 observations, the report marks a gap and still shows the available counts.
-The store contains aggregate counts, logger names and fingerprints. Current
-diagnostics are available from Home Assistant's separate live log buffer.
+The store contains aggregate counts, logger names and fingerprints, not the text
+of the entries. The text in the report is shortened and comes from the memory of
+the integration and the current Home Assistant log. For a problem that has not
+come back since Home Assistant restarted, the report has the count and times and
+says that the text is not available.
 
 Server schedules use the previous completed local day, ISO week or calendar
 month in the schedule's timezone. On-demand `send_now` and the default preview
@@ -807,6 +810,6 @@ MIT - see [LICENSE](LICENSE).
 
 SMTP settings, recipients and reports are processed on your Home Assistant server. Sending a message transmits its content to the configured SMTP provider and recipients. Review those destinations and report content before enabling a schedule. Do not share passwords, addresses or raw configuration in public issues.
 
-Downloaded diagnostics contain only the version, flags and counts (for example whether SMTP is configured, the encryption mode and the number of schedules and attempts by outcome). They contain no addresses, SMTP host, user name, schedule IDs or log content. Log Digest masks IPv4 and IPv6 addresses in log text.
+Downloaded diagnostics contain only the version, flags and counts (for example whether SMTP is configured, the encryption mode and the number of schedules and attempts by outcome). They contain no addresses, SMTP host, user name, schedule IDs or log content. Log Digest hides passwords, tokens, keys, email addresses, IPv4 and IPv6 addresses and values in links when it recognises them in log text. A secret written as ordinary words can stay visible, so choose the recipients with care.
 
 See [SECURITY.md](SECURITY.md) for safe vulnerability reporting and [NOTICE](NOTICE) for licensing notices.

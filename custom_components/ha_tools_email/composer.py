@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from calendar import monthrange
 from contextvars import ContextVar
-import ast
 from datetime import datetime, timedelta, timezone
-import ipaddress
 from html import escape
-import re
 from math import fsum, isfinite
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -45,6 +42,22 @@ except ImportError:  # Allows pure tests to load this file without a package imp
     DEFAULT_PRICE_PER_KWH = 0.0
     KIND_ENERGY_REPORT = "energy_report"
     KIND_LOG_DIGEST = "log_digest"
+
+
+try:
+    from .log_text import entry_message as _entry_message, excerpt as _log_excerpt, fingerprint, mask_private as _mask_addresses, short_message
+except ImportError:  # Keep existing direct-file pure-test loading supported.
+    import importlib.util
+    from pathlib import Path
+    _log_text_spec = importlib.util.spec_from_file_location(
+        "ha_tools_email_log_text", Path(__file__).with_name("log_text.py"))
+    _log_text = importlib.util.module_from_spec(_log_text_spec)
+    _log_text_spec.loader.exec_module(_log_text)
+    _entry_message = _log_text.entry_message
+    _log_excerpt = _log_text.excerpt
+    fingerprint = _log_text.fingerprint
+    short_message = _log_text.short_message
+    _mask_addresses = _log_text.mask_private
 
 
 try:
@@ -298,14 +311,8 @@ def summarize_log_entries(
         for entry in accepted
         if str(entry.get("level") or "").upper() == "WARNING"
     ]
-    recent_errors.sort(
-        key=lambda item: item.get("_timestamp_dt") or datetime.min.replace(tzinfo=timezone.utc),
-        reverse=True,
-    )
-    recent_warnings.sort(
-        key=lambda item: item.get("_timestamp_dt") or datetime.min.replace(tzinfo=timezone.utc),
-        reverse=True,
-    )
+    recent_errors.sort(key=_problem_order)
+    recent_warnings.sort(key=_problem_order)
 
     return {
         "total": _log_count_total(level_counts.values()),
@@ -650,10 +657,8 @@ async def async_build_log_digest_payload(
     coverage = None
     if history is not None:
         entries, coverage = await history.async_query(window_start or since, window_end or now)
-        description = ('Wpis z agregatu; szczegóły dostępne w bieżącym dzienniku HA.'
-                       if presentation['language'] == 'pl' else
-                       'Aggregated log entry; details are available in the current HA log.')
-        entries = [{**row, 'message': [description]} for row in entries]
+        entries = group_history_problems(entries, history_messages(history, retained_entries),
+                                         presentation['language'])
     payload = build_log_digest_payload(
         entries,
         cadence=cadence,
@@ -685,8 +690,12 @@ async def async_build_log_digest_payload(
     if coverage is not None:
         # Live details are a separate, count-free context, never added to the
         # persisted hourly totals. They may disappear when HA evicts its buffer.
+        # Only problems missing from the list above, e.g. from before the integration started.
+        listed = {row['id'] for row in entries} | {_problem_text_key(row) for row in entries}
         live = [row for row in retained_entries if _entry_time(row) is not None
-                and (window_start or since) <= _entry_time(row) < (window_end or now)][:max_entries]
+                and (window_start or since) <= _entry_time(row) < (window_end or now)
+                and fingerprint(row) not in listed
+                and _problem_text_key({**row, 'message': short_message(row)}) not in listed][:max_entries]
         if live:
             label = ('Bieżące szczegóły z bufora HA · bez zliczania' if presentation['language'] == 'pl'
                      else 'Current HA buffer details · excluded from counts')
@@ -1333,78 +1342,51 @@ def _render_log_plain(title: str, summary: dict[str, Any], presentation: dict[st
     return "\n".join(lines)
 
 
-def _log_excerpt(value: str, limit: int = 320) -> str:
-    """Bound long diagnostics, selecting explicit JSON reasons wherever they occur."""
-    text = _mask_addresses(value)
-    if len(text) <= limit:
-        return text
-    priority, secondary = [], []
-    pattern = r'(?P<quote>[\'"])(?P<key>reason|cause|error|detail|message)(?P=quote)\s*:\s*(?P<value>"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')'
-    for match in re.finditer(pattern, text, re.IGNORECASE):
-        encoded = match.group("value")
-        if len(encoded) > 1000:
+_SEVERITY = {"CRITICAL": 0, "FATAL": 0, "ERROR": 1, "WARNING": 2}
+
+
+def _problem_order(entry: dict[str, Any]) -> tuple:
+    """Most severe first, then the most frequent, then the latest."""
+    when = entry.get("_timestamp_dt")
+    count = entry.get("count")
+    return (_SEVERITY.get(str(entry.get("level") or "").upper(), len(_SEVERITY)),
+            -(count if count is not None else -1), -when.timestamp() if when else 0)
+
+
+def _problem_text_key(entry: dict[str, Any]) -> tuple:
+    return str(entry.get("level") or ""), str(entry.get("name") or ""), _entry_message(entry)
+
+
+def history_messages(history: Any, retained: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """Text of each problem: from the current HA log, or newer from the integration's memory."""
+    texts = {fingerprint(row): short_message(row) for row in retained}
+    known = getattr(history, "messages", None)
+    return {**texts, **(known() if known else {})}
+
+
+def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, str],
+                           language: str = "en") -> list[dict[str, Any]]:
+    """Join the hourly rows of one problem: total count, first and last occurrence.
+
+    A changing traceback gives the same message several fingerprints; rows with the
+    same level, source and text are one problem too.
+    """
+    unknown = ("Brak treści: Home Assistant uruchomiono od tego czasu ponownie." if language == "pl" else
+               "Text not available: Home Assistant has restarted since.")
+    groups: dict[Any, dict[str, Any]] = {}
+    for row in rows:
+        problem = str(row["id"]).split(":", 1)[-1]
+        text = messages.get(problem)
+        key = _problem_text_key({**row, "message": text}) if text else problem
+        first = row.get("first_occurred", row["timestamp"])
+        group = groups.get(key)
+        if group is None:
+            groups[key] = {**row, "id": problem, "_problem": problem, "message": [text or unknown], "first_occurred": first}
             continue
-        try:
-            item = ast.literal_eval(encoded).strip()
-        except (ValueError, SyntaxError, AttributeError):
-            continue
-        if item:
-            target = priority if match.group('key').lower() in ('reason', 'cause', 'error') else secondary
-            if len(target) < 3:
-                target.append(match.group('key') + ': ' + item[:180])
-    parts = (priority + secondary)[:3]
-    if parts:
-        lines = text.rstrip().splitlines()
-        first = lines[0].strip()
-        last = lines[-1].strip()
-        # A traceback's final exception is independent evidence from a nested
-        # JSON/repr reason. Reserve room for both before filling with context.
-        terminal = last if 'Traceback' in text and re.match(r'^[A-Za-z_][\w.]*\s*:', last) else ''
-        if terminal:
-            parts = [parts[0][:110], terminal[:130]]
-            if first and len(first) <= 160 and not first.startswith(('{', '[', 'Traceback')):
-                parts.insert(0, first[:60])
-        elif first and len(first) <= 160 and not first.startswith(('{', '[', 'Traceback')):
-            parts.insert(0, first)
-        return (' · '.join(parts))[:limit] + ' …'
-    tail = max(1, limit // 6)
-    return text[:limit-tail-3] + ' … ' + text[-tail:]
-
-
-_IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)")
-_IPV6 = re.compile(r"(?<![\w:.])([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?::\d{1,3}(?:\.\d{1,3}){3})?)(%[\w-]+)?(?![\w:]|\.\d)")
-
-
-def _mask_ipv6(match: re.Match) -> str:
-    candidate = match.group(1)
-    try:
-        address = ipaddress.IPv6Address(candidate)
-    except ValueError:
-        return match.group(0)
-    # Keep only the first group: enough to tell link-local from global, not the host.
-    first = address.exploded.split(":", 1)[0].lstrip("0") or "0"
-    return f"{first}:x:x:x"
-
-
-def _mask_ipv4(match: re.Match) -> str:
-    octets = match.groups()
-    if any(int(octet) > 255 for octet in octets):
-        return match.group(0)
-    return f"{int(octets[0])}.{int(octets[1])}.x.x"
-
-
-def _mask_addresses(value: str) -> str:
-    """Mask IPv4 (192.168.x.x) and IPv6 (fe80:x:x:x) addresses in log text."""
-    text = _IPV6.sub(_mask_ipv6, str(value or ""))
-    return _IPV4.sub(_mask_ipv4, text)
-
-
-def _entry_message(entry: dict[str, Any]) -> str:
-    message = entry.get("message", "")
-    if isinstance(message, list):
-        return " ".join(str(item) for item in message)
-    return str(message or "")
-
+        group["count"] += row["count"]
+        group["first_occurred"] = min(group["first_occurred"], first)
+        group["timestamp"] = max(group["timestamp"], row["timestamp"])
+    return list(groups.values())
 
 
 def _entry_key(entry: dict[str, Any]) -> str:
@@ -1412,7 +1394,8 @@ def _entry_key(entry: dict[str, Any]) -> str:
         (
             str(entry.get("level") or ""),
             str(entry.get("name") or ""),
-            _entry_message(entry),
+            # This key is saved: the text of a problem from the history must not be.
+            str(entry.get("_problem") or _entry_message(entry)),
         )
     )
 

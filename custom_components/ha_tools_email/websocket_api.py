@@ -1251,7 +1251,7 @@ async def _ws_preview_log_digest(hass, connection, msg) -> None:
         return
     # Match the mail producer: collapse retained identities before applying the
     # calendar, and never assign an undated aggregate to a particular period.
-    from .composer import _entry_time, _group_retained_logs
+    from .composer import _entry_time, _group_retained_logs, group_history_problems, history_messages
     retained = _group_retained_logs(await async_get_system_log_entries(hass), until=now)
     undated = sum(_entry_time(row) is None for row in retained)
     entries = [row for row in retained if _entry_time(row) is not None and _entry_time(row) < end]
@@ -1262,7 +1262,9 @@ async def _ws_preview_log_digest(hass, connection, msg) -> None:
         pl = str(getattr(getattr(hass, 'config', None), 'language', '') or '').lower().startswith('pl')
         description = ('Wpis z agregatu; szczegóły dostępne w bieżącym dzienniku HA.' if pl else
                        'Aggregated log entry; details are available in the current HA log.')
-        entries = [{**row, 'message': [description]} for row in entries]
+        # This summary names and counts each problem once; the text is only in the mail.
+        entries = [{**row, 'message': [description]} for row in
+                   group_history_problems(entries, history_messages(history, retained))]
     payload = build_log_digest_payload(entries, cadence=cadence, now=now, since=start - timedelta(microseconds=1))
     summary = payload["summary"]
     result = {key: summary[key] for key in
