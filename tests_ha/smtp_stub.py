@@ -54,12 +54,17 @@ class SmtpStub:
         self._socket.bind(("127.0.0.1", 0))
         self._socket.listen(32)
         self.port = self._socket.getsockname()[1]
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._acceptor = threading.Thread(target=self._accept, daemon=True)
+        self._acceptor.start()
         return self
 
     def __exit__(self, *_):
         self._closing.set()
+        # On Linux close() alone leaves accept() waiting, and the HA harness rejects the thread.
+        with suppress(OSError):
+            self._socket.shutdown(socket.SHUT_RDWR)
         self._socket.close()
+        self._acceptor.join(5)
 
     def _accept(self):
         while True:
