@@ -17,7 +17,7 @@
 - Line breaks in a subject become spaces, so such a message is sent. An address with a line break or an accented letter, and a login that SMTP cannot carry, are refused with a clear message that does not show the password.
 - An error in `secrets.yaml` no longer shows a part of that file.
 - Removing the integration erases the stored SMTP password, also from copies of a damaged settings file. Other settings stay for adding it again; the README says how to delete them.
-- A settings file restored while Home Assistant runs is read instead of being replaced by an empty one, and unexpected content is kept as a copy.
+- A settings file restored before the integration is added is read instead of being replaced by an empty one, and unexpected content is kept as a copy. Restore files in `.storage` while Home Assistant is stopped.
 - On a phone, the energy report no longer cuts off “no data” in the cost column, and amounts in the Polish tariff rows no longer touch or break.
 - Saving or deleting a schedule no longer drops reports of other schedules that are due in the same minute and wait to be sent.
 - The SMTP test message is in the language of Home Assistant, English or Polish.
