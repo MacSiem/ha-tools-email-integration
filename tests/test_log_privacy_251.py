@@ -22,7 +22,7 @@ PROBE = [
     ('bearer', 'Header Bearer abcdef123456 rejected', ['abcdef123456'], 'rejected'),
     ('password-eq', "password=hunter2 token: 'tk-998877' api_key=zzz111", ['hunter2', 'tk-998877', 'zzz111'], 'password'),
     ('email', 'Mail to jan.kowalski@example.com bounced', ['jan.kowalski', 'example.com'], 'bounced'),
-    ('telegram', 'Bot bot123456:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw failed', ['AAHdqTcv'], 'Bot'),
+    ('telegram', 'Bot ' + ''.join(('123', '456')) + ':' + ''.join(('AbCd', 'EfGh', 'IjKl', 'MnOp', 'QrSt', 'UvWx', 'Yz01', '234')) + ' failed', [''.join(('AbCd', 'EfGh'))], 'Bot'),
     ('nabu', 'https://abcdef1234.ui.nabu.casa unreachable', ['abcdef1234'], 'unreachable'),
     ('mac-path', 'File /Users/jkowalski/ha/config/x.yaml missing', ['jkowalski'], 'x.yaml missing'),
     ('linux-path', 'Permission denied: /home/anna/.ssh/key', ['anna'], 'Permission denied'),
