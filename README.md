@@ -89,7 +89,7 @@ much of the 24 hours was observed: after a restart the downtime is not counted.
 
 Deleting a schedule keeps its device so you can restore the schedule later. To remove an unused device, open **Settings → Devices & services → Devices**, select that schedule’s device, and choose **Delete** from its menu. Home Assistant requires an administrator for this action.
 
-Energy entities attach to the grid-import meter's device when that device is unambiguous; otherwise they use their own Energy device. Stable entity identifiers and personal names are retained when the source changes. Home Assistant Repairs can guide an administrator to configure a missing grid-import meter or investigate confirmed overlapping device measurements. Missing or partial readings do not count as a successful repair.
+Energy entities attach to the grid-import meter's device when that device is unambiguous; otherwise they use their own Energy device. Stable entity identifiers and personal names are retained when the source changes. The energy report adds a note when no grid-import source is configured, or when device measurements overlap or exceed the grid import.
 
 The active shared tariff book supplies these entities, including its currency, dated rate versions and explicit zone classification. A legacy profile is used only when no book is configured or an explicit compatible request selects it. An invalid book or missing active tariff leaves prices unavailable. **Cost today** contains measured energy and variable usage charges; it excludes monthly fixed fees. Its monetary total resets at the start of the measurement-calendar day. The current usage price is a separate currency/kWh measurement.
 
@@ -424,7 +424,7 @@ energy charges, per-kWh charges and fixed fees.
 | --- | --- |
 | Main meter and devices | Grid import and device readings have independent coverage. A full balance and device shares require complete compatible readings. |
 | Multiple grid meters or phases, with gaps | Available readings and their costs are shown with source coverage. Comparisons use matching sources and times. |
-| The same meters supply grid and device readings | A configuration issue in Repairs explains how the figures overlap. The balance cannot estimate unmeasured consumption from these readings. |
+| The same meters supply grid and device readings | A note in the report says that the grid sources are the same meters as the devices. The balance cannot estimate unmeasured consumption from these readings. |
 | Device meters only | Device usage and available costs remain visible. Full grid import is unavailable. |
 | Meter added or renamed | Recorder history identifies the first known reading. The current dashboard configuration determines the active sources. |
 | Today or a DST transition | Completed readings and appropriate local time bounds are used. The repeated local hour retains its offset. |
@@ -432,8 +432,9 @@ energy charges, per-kWh charges and fixed fees.
 | Single-zone, multi-zone or dynamic tariff | The tariff in effect at the time prices available readings. A single-zone tariff without a cheap period reports that configuration explicitly. |
 | No saved tariff or missing rates | Energy remains visible. A compatible native Home Assistant cost can be shown with its own attribution. |
 
-Confirmed prolonged gaps appear in Home Assistant Repairs and can be highlighted
-in the report. Repairs clear after a new reading confirms recovery.
+When a source with missing readings in the report has not been updated for 24
+hours or more, the report can add a line with its name, the date since which
+there have been no updates and the number of days.
 
 Log Digest uses local hour aggregates with minute resolution at the cutoff.
 History survives a normal restart. If a crash loses the latest unwritten
