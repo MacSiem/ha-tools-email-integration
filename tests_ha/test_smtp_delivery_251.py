@@ -436,8 +436,10 @@ async def test_smtp_uses_local_identity_without_dns(hass, hass_storage, monkeypa
         raise socket.herror("no reverse DNS")
 
     monkeypatch.setattr(socket, "gethostbyaddr", no_reverse_dns)
-    with pytest.raises(RuntimeError, match="DNS resolution disabled"):
-        socket.gethostbyname("outside.invalid")
+    def reject_dns(*args):
+        raise RuntimeError("DNS resolution disabled in test")
+
+    monkeypatch.setattr(socket, "gethostbyname", reject_dns)
     with SmtpStub(login=(USER, PASSWORD)) as server:
         await _start(hass, hass_storage, server)
         await _send(hass)
