@@ -1382,6 +1382,8 @@ def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, s
                f"Text not kept: more than {MAX_MESSAGES} different log entries since Home Assistant started.")
     empty = ("Brak treści: wpis w dzienniku był pusty." if pl else
              "Text not available: the log entry had no message.")
+    unknown = ("Brak treści: przyczyna jest nieznana; wpis mógł być pusty albo treść mogła nie zostać zachowana." if pl else
+               "Text not available: the reason is unknown; the entry may have been empty or its text not kept.")
     groups: dict[Any, dict[str, Any]] = {}
     for row in rows:
         problem = str(row["id"]).split(":", 1)[-1]
@@ -1402,7 +1404,7 @@ def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, s
                       "empty" if messages.get(problem) == "" else "restart")
             if reason == "restart" and messages.get(problem) == "":
                 reason = "empty"  # still in the current HA log, without a message
-            group["message"] = [{"limit": dropped, "empty": empty}.get(reason, restarted)]
+            group["message"] = [{"limit": dropped, "empty": empty, "unknown": unknown}.get(reason, restarted)]
     return list(groups.values())
 
 

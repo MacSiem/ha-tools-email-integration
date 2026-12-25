@@ -183,14 +183,14 @@ class LogHistory:
             return dict(self._memory.messages)
 
     def missing_text(self, problem, last_seen):
-        """Why a saved problem has no text: 'restart', 'limit' or 'empty'."""
+        """Why a saved problem has no text: 'restart', 'limit', 'empty' or 'unknown'."""
         with self._lock:
             memory = self._memory
             reason = memory.without.get(problem)
             if reason:
                 return reason
             if memory.forgot and last_seen >= memory.started:
-                return 'limit'
+                return 'unknown'
             return 'restart'
 
     def lost(self, stamp):
