@@ -353,6 +353,9 @@ class EnergySnapshotCoordinator:
         finally:
             self._ticks.discard(done)
             done.set_result(None)
+            if self._stopped and not self._ticks and self._stop_unsub:
+                self._stop_unsub()
+                self._stop_unsub = None
 
     async def _async_run_tick(self):
         self._tick_running = True
@@ -447,7 +450,8 @@ class EnergySnapshotCoordinator:
         if self._boundary_unsub:
             self._boundary_unsub()
             self._boundary_unsub = None
-        if self._stop_unsub:
+        # Keep the STOP fence until reads started before unload have finished.
+        if self._stop_unsub and not self._ticks:
             self._stop_unsub()
             self._stop_unsub = None
         self._listeners.clear()

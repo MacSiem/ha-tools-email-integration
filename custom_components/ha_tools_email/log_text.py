@@ -36,7 +36,7 @@ _MAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+")
 _USER_DIR = re.compile(
     r"((?:/|\\{1,4})(?:[Uu]sers|home|Documents and Settings)(?:/|\\{1,4}))"
     r"([^/\\\n\"'<>:]{1,64}?(?=[/\\])|[^/\\\s\"'<>:,;)\]]{1,64})")
-_PATH_SEGMENT = re.compile(r"(?<=/)[\w~%=+.-]{6,200}(?![\w~%=+.-])")
+_PATH_SEGMENT = re.compile(r"(?<=/)[\w~%=+.-]+")
 _SECRET_FOLDER = re.compile(r"(?:token|key|apikey|secret|hook|webhook|stream|live|auth|session)s?/$", re.IGNORECASE)
 
 _QUOTED = r"\\?\"[^\"\\\n]{0,200}\\?\"|\\?'[^'\\\n]{0,200}\\?'"
@@ -164,8 +164,7 @@ def _mask_segment(match: re.Match) -> str:
     """A key or token written as a part of an address or path."""
     value = match.group(0)
     if _SECRET_FOLDER.search(match.string, max(0, match.start() - 12), match.start()):
-        if any(c.isdigit() for c in value):
-            return HIDDEN
+        return HIDDEN
     return HIDDEN if any(map(_random_part, re.split(r"[-_.~%=+]", value))) else value
 
 
@@ -176,7 +175,10 @@ def _local_host(host: str) -> bool:
 
 
 def _mask_host(match: re.Match) -> str:
-    return match.group(0) if _local_host(match.group(2)) else match.group(1) + "<host>"
+    host = match.group(2)
+    if _local_host(host) or (match.group(1).startswith("://") and host.lower() == "www.home-assistant.io"):
+        return match.group(0)
+    return match.group(1) + "<host>"
 
 
 def _mask_domain(match: re.Match) -> str:
@@ -283,5 +285,6 @@ def short_message(entry: dict[str, Any]) -> str:
     text = str(message or '')
     if len(text) > MAX_INPUT:
         # A value cut in half would no longer look like a token: drop it.
-        text = ''.join(text[:MAX_INPUT].rsplit(None, 1)[:1])
+        prefix = text[:MAX_INPUT]
+        text = prefix if text[MAX_INPUT].isspace() else prefix.rsplit(None, 1)[0] if any(c.isspace() for c in prefix) else ''
     return ' '.join(excerpt(text, STORED_LIMIT).split())
