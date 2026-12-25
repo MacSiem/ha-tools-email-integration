@@ -6,6 +6,7 @@ import importlib
 import json
 from pathlib import Path
 import pickle
+import sys
 import types
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -152,8 +153,12 @@ class SendWireTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(scheduler,'async_send_now',send):await handler(call)
         self.assertEqual('real-admin',send.await_args.kwargs['actor'])
         send.reset_mock();send.side_effect=TimeoutError('unknown native handoff')
-        from homeassistant.exceptions import HomeAssistantError
-        with patch.object(scheduler,'async_send_now',send),self.assertRaisesRegex(HomeAssistantError,'may have been sent') as shown:await handler(call)
+        # The unit suite runs without Home Assistant; tests_ha covers the real class.
+        class HomeAssistantError(Exception):
+            def __init__(self,message,**_translation):super().__init__(message)
+        exceptions=types.ModuleType('homeassistant.exceptions');exceptions.HomeAssistantError=HomeAssistantError
+        with patch.dict(sys.modules,{'homeassistant':types.ModuleType('homeassistant'),'homeassistant.exceptions':exceptions}),\
+                patch.object(scheduler,'async_send_now',send),self.assertRaisesRegex(HomeAssistantError,'may have been sent') as shown:await handler(call)
         self.assertNotIn('unknown native handoff',str(shown.exception))
         self.assertEqual(1,send.await_count)
 
