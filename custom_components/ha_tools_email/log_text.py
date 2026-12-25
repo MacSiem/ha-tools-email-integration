@@ -37,7 +37,7 @@ _USER_DIR = re.compile(
     r"((?:/|\\{1,4})(?:[Uu]sers|home|Documents and Settings)(?:/|\\{1,4}))"
     r"([^/\\\n\"'<>:]{1,64}?(?=[/\\])|[^/\\\s\"'<>:,;)\]]{1,64})")
 _PATH_SEGMENT = re.compile(r"(?<=/)[\w~%=+.-]+")
-_SECRET_FOLDER = re.compile(r"(?:token|key|apikey|secret|hook|webhook|stream|live|auth|session)s?/$", re.IGNORECASE)
+_SECRET_FOLDER = re.compile(r"(?:^|/)(?:token|key|apikey|secret|hook|webhook|stream|live|auth|session)s?/$", re.IGNORECASE)
 
 _QUOTED = r"\\?\"[^\"\\\n]{0,200}\\?\"|\\?'[^'\\\n]{0,200}\\?'"
 _VALUE = r"(?:" + _QUOTED + r"|[^\s,;&(){}\[\]<>\"'*][^\s,;&(){}\[\]<>\"']{0,200})"
@@ -286,5 +286,6 @@ def short_message(entry: dict[str, Any]) -> str:
     if len(text) > MAX_INPUT:
         # A value cut in half would no longer look like a token: drop it.
         prefix = text[:MAX_INPUT]
-        text = prefix if text[MAX_INPUT].isspace() else prefix.rsplit(None, 1)[0] if any(c.isspace() for c in prefix) else ''
+        text = (prefix if prefix[-1].isspace() or text[MAX_INPUT].isspace()
+                else re.sub(r'\S+$', '', prefix)).rstrip()
     return ' '.join(excerpt(text, STORED_LIMIT).split())
