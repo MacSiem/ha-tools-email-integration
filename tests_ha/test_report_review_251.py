@@ -64,7 +64,7 @@ async def test_the_reason_is_right_in_the_minute_of_the_start_and_for_an_empty_e
     await history.async_stop()
 
 
-@pytest.mark.usefixtures('socket_enabled')
+@pytest.mark.usefixtures('socket_enabled', 'smtp_local_identity')
 async def test_a_connection_lost_before_data_says_the_message_was_not_sent(hass, hass_storage):
     with SmtpStub(login=(USER, PASSWORD), drop_at_recipient=True) as server:
         _, storage = await _start(hass, hass_storage, server)
@@ -76,7 +76,7 @@ async def test_a_connection_lost_before_data_says_the_message_was_not_sent(hass,
     assert await _outcomes(storage) == ['send_failed']
 
 
-@pytest.mark.usefixtures('socket_enabled')
+@pytest.mark.usefixtures('socket_enabled', 'smtp_local_identity')
 @pytest.mark.parametrize(('options', 'error'), [
     ({'refuse': [USER]}, {'sender': 'recipients_refused'}),
     ({'drop_at_recipient': True}, {'base': 'not_sent'})])

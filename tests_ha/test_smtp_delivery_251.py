@@ -6,6 +6,7 @@ import email
 import email.policy
 import logging
 import smtplib
+import socket
 import ssl
 import threading
 import time
@@ -21,7 +22,7 @@ from custom_components.ha_tools_email.const import DOMAIN
 from tests_ha.smtp_stub import SmtpStub, make_certificate
 from tests_ha.test_ha_runtime import _options, _setup
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("socket_enabled")]
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("socket_enabled", "smtp_local_identity")]
 
 USER, PASSWORD = "dom@example.invalid", "CANARY-smtp-5up3r"
 TO = "anna@example.invalid"
@@ -425,3 +426,20 @@ async def test_test_mail_uses_the_home_assistant_language(hass, hass_storage, la
     assert all(part in plain for part in text) and text[0] in html
     if language == "pl":
         assert not any(word in plain + html for word in ("Server", "Time", "configured", "OK"))
+
+
+async def test_smtp_uses_local_identity_without_dns(hass, hass_storage, monkeypatch):
+    """The stub works even when the host has no resolvable fully qualified name."""
+    monkeypatch.setattr(socket, "gethostname", lambda: "no-dot-host")
+
+    def no_reverse_dns(*args):
+        raise socket.herror("no reverse DNS")
+
+    monkeypatch.setattr(socket, "gethostbyaddr", no_reverse_dns)
+    with pytest.raises(RuntimeError, match="DNS resolution disabled"):
+        socket.gethostbyname("outside.invalid")
+    with SmtpStub(login=(USER, PASSWORD)) as server:
+        await _start(hass, hass_storage, server)
+        await _send(hass)
+    assert len(server.messages) == 1
+    assert "ehlo localhost.localdomain" in [command.lower() for command in server.commands]
