@@ -45,7 +45,7 @@ except ImportError:  # Allows pure tests to load this file without a package imp
 
 
 try:
-    from .log_text import entry_message as _entry_message, excerpt as _log_excerpt, fingerprint, mask_private as _mask_addresses, short_message
+    from .log_text import entry_message as _entry_message, excerpt as _log_excerpt, MAX_MESSAGES, fingerprint, mask_private as _mask_addresses, short_message
 except ImportError:  # Keep existing direct-file pure-test loading supported.
     import importlib.util
     from pathlib import Path
@@ -56,6 +56,7 @@ except ImportError:  # Keep existing direct-file pure-test loading supported.
     _entry_message = _log_text.entry_message
     _log_excerpt = _log_text.excerpt
     fingerprint = _log_text.fingerprint
+    MAX_MESSAGES = _log_text.MAX_MESSAGES
     short_message = _log_text.short_message
     _mask_addresses = _log_text.mask_private
 
@@ -658,7 +659,7 @@ async def async_build_log_digest_payload(
     if history is not None:
         entries, coverage = await history.async_query(window_start or since, window_end or now)
         entries = group_history_problems(entries, history_messages(history, retained_entries),
-                                         presentation['language'])
+                                         presentation['language'], history.dropped_since())
     payload = build_log_digest_payload(
         entries,
         cadence=cadence,
@@ -1365,14 +1366,19 @@ def history_messages(history: Any, retained: Iterable[dict[str, Any]]) -> dict[s
 
 
 def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, str],
-                           language: str = "en") -> list[dict[str, Any]]:
+                           language: str = "en", dropped_since: float | None = None) -> list[dict[str, Any]]:
     """Join the hourly rows of one problem: total count, first and last occurrence.
 
     A changing traceback gives the same message several fingerprints; rows with the
-    same level, source and text are one problem too.
+    same level, source and text are one problem too. A problem last seen after
+    ``dropped_since`` has no text because of the memory limit, not a restart.
     """
-    unknown = ("Brak treści: Home Assistant uruchomiono od tego czasu ponownie." if language == "pl" else
-               "Text not available: Home Assistant has restarted since.")
+    pl = language == "pl"
+    restarted = ("Brak treści: Home Assistant został od tego czasu uruchomiony ponownie." if pl else
+                 "Text not available: Home Assistant has restarted since.")
+    dropped = (f"Brak treści: od uruchomienia Home Assistanta było ponad {MAX_MESSAGES} różnych problemów "
+               "i tej treści nie zachowano." if pl else
+               f"Text not kept: more than {MAX_MESSAGES} different problems since Home Assistant started.")
     groups: dict[Any, dict[str, Any]] = {}
     for row in rows:
         problem = str(row["id"]).split(":", 1)[-1]
@@ -1381,11 +1387,15 @@ def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, s
         first = row.get("first_occurred", row["timestamp"])
         group = groups.get(key)
         if group is None:
-            groups[key] = {**row, "id": problem, "_problem": problem, "message": [text or unknown], "first_occurred": first}
+            groups[key] = {**row, "id": problem, "_problem": problem, "message": [text], "first_occurred": first}
             continue
         group["count"] += row["count"]
         group["first_occurred"] = min(group["first_occurred"], first)
         group["timestamp"] = max(group["timestamp"], row["timestamp"])
+    for group in groups.values():
+        if not group["message"][0]:
+            after_start = dropped_since is not None and group["timestamp"] >= dropped_since
+            group["message"] = [dropped if after_start else restarted]
     return list(groups.values())
 
 

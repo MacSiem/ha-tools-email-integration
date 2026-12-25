@@ -184,6 +184,35 @@ async def test_text_returns_after_restart_when_the_problem_is_in_the_current_log
     await history.async_stop()
 
 
+@pytest.mark.parametrize(('language', 'restarted', 'dropped'), [
+    ('en', 'Text not available: Home Assistant has restarted since.',
+     'Text not kept: more than 2048 different problems since Home Assistant started.'),
+    ('pl', 'Brak treści: Home Assistant został od tego czasu uruchomiony ponownie.',
+     'Brak treści: od uruchomienia Home Assistanta było ponad 2048 różnych problemów i tej treści nie zachowano.')])
+async def test_text_pushed_out_by_the_limit_is_not_blamed_on_a_restart(hass, ready, freezer, language,
+                                                                       restarted, dropped):
+    history, storage = ready
+    freezer.move_to(DAY + timedelta(hours=1))
+    _log(logging.ERROR, 'Before the restart', 'fixture.before')
+    await history.async_stop()
+    freezer.move_to(DAY + timedelta(hours=2))
+    history = LogHistory(hass)
+    await history.async_start()
+    hass.data[DOMAIN]['log_history'] = history
+    # 17 hours of 128 problems, the most one hour of history holds: 2176 texts, the first 128 pushed out.
+    for hour in range(17):
+        freezer.move_to(DAY + timedelta(hours=3 + hour))
+        for number in range(128):
+            _log(logging.ERROR if not hour else logging.WARNING, 'Sensor silent', f'fixture.big{hour}.{number}')
+    freezer.move_to(DAY + timedelta(days=1))
+    payload = await _digest(hass, storage, language, max_entries=200)
+    texts = {row['name']: row['_message'] for row in _mine(payload)}
+    assert texts.pop('fixture.before') == restarted
+    assert len(texts) == 128 and set(texts.values()) == {dropped}
+    assert payload['body'].count(restarted) == 1
+    await history.async_stop()
+
+
 async def test_saved_history_keeps_the_format_of_250(hass, ready, hass_storage, freezer):
     history, _ = ready
     freezer.move_to(DAY + timedelta(hours=5))

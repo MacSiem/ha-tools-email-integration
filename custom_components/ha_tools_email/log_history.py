@@ -17,13 +17,12 @@ from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.core import CoreState, callback
 from homeassistant.helpers.event import async_track_time_interval
 
-from .log_text import fingerprint, short_message
+from .log_text import MAX_MESSAGES, fingerprint, short_message
 from .storage import _ConfirmedStore
 
 RETENTION = timedelta(days=33)  # >= 31 calendar days including DST
 MAX_PENDING = 4096
 MAX_GROUPS_PER_HOUR = 128
-MAX_MESSAGES = 2048  # shortened texts kept in memory only, about 1 MB at most
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -77,6 +76,8 @@ class LogHistory:
         self._stop_lock = asyncio.Lock()
         self._pending = []
         self._messages = OrderedDict()
+        self._started = None
+        self._dropped = False
         self._lost = None
         self._since = None
         self._handler = None
@@ -113,7 +114,7 @@ class LogHistory:
             return
         self._handler = _Capture(self, source)
         logging.root.addHandler(self._handler)
-        self._since = datetime.now(timezone.utc).timestamp()
+        self._since = self._started = datetime.now(timezone.utc).timestamp()
         # Store defers or rejects writes in STOP, then writes are allowed in
         # FINAL_WRITE. Core awaits async event listeners before closing storage.
         self._unsub_shutdown = self.hass.bus.async_listen_once(
@@ -145,6 +146,7 @@ class LogHistory:
                 self._messages.move_to_end(key)
                 if len(self._messages) > MAX_MESSAGES:
                     self._messages.popitem(last=False)
+                    self._dropped = True
             if len(self._pending) >= MAX_PENDING:
                 self._lost = self._lost or float(entry['timestamp'])
                 return
@@ -161,6 +163,11 @@ class LogHistory:
         """Latest text of each problem seen since Home Assistant started."""
         with self._lock:
             return dict(self._messages)
+
+    def dropped_since(self):
+        """Start of this capture if the limit has pushed a text out of memory, else None."""
+        with self._lock:
+            return self._started if self._dropped else None
 
     def lost(self, stamp):
         with self._lock:

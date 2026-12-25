@@ -24,7 +24,7 @@
 - Polish texts use the menu names of Home Assistant.
 - The minimum version is now Home Assistant 2025.1. This is the oldest version on which 2.5.1 was tested; older versions stay on 2.5.0.
 - Log Digest lists the same problem once instead of once for every hour, with its real text, count and first and last time. The most severe problems come first, then the most frequent. “Unique problems” counts them the same way.
-- The log text in the report is shortened and passwords, tokens, keys, email addresses and values in links are now hidden, as IP addresses were before. The text is not saved: for a problem that has not come back since Home Assistant restarted, the report says that the text is not available. The saved history has the same format as in 2.5.0.
+- The log text in the report is shortened and passwords, tokens, keys, email addresses and values in links are now hidden, as IP addresses were before. The text is not saved: for a problem that has not come back since Home Assistant restarted, the report says that the text is not available. Only the texts of the last 2048 different problems are kept, and the report says when one was not. The saved history has the same format as in 2.5.0.
 - The images in the README show the current reports.
 
 ## 2.5.0 (2026-12-06)
