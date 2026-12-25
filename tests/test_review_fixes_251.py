@@ -21,6 +21,23 @@ class PrivacyReviewTests(unittest.TestCase):
         self.assertEqual('', composer.short_message({'message': 'a' * 4100}))
         self.assertEqual('Error', composer.short_message({'message': 'Error ' + 'a' * 4100}))
 
+    def test_truncation_whitespace_boundaries(self):
+        for whitespace in (' ', '\t', '\n', '\u2003'):
+            with self.subTest(whitespace=repr(whitespace)):
+                self.assertEqual('', composer.short_message({'message': whitespace + 'q' * 4100}))
+                self.assertEqual('Ready', composer.short_message({'message': 'Ready' + whitespace + 'q' * 4100}))
+                self.assertEqual('Ready', composer.short_message({'message': 'Ready' + whitespace * 4091 + 'q' * 10}))
+                self.assertEqual('Ready', composer.short_message({'message': 'Ready' + whitespace * 4091 + whitespace + 'q' * 10}))
+
+    def test_secret_folder_must_be_complete_segment(self):
+        mask = composer._mask_addresses
+        for folder in ('monkey', 'hockey', 'mysecret', 'notoken', 'prewebhook', 'xauth'):
+            with self.subTest(folder=folder):
+                self.assertEqual(f'/{folder}/plainword', mask(f'/{folder}/plainword'))
+        for folder in ('key', 'keys', 'token', 'webhooks', 'AUTH'):
+            with self.subTest(folder=folder):
+                self.assertEqual(f'/{folder}/***', mask(f'/{folder}/plainword'))
+
     def test_unknown_missing_reason_is_honest_in_both_languages(self):
         row = {'id': 'missing', 'timestamp': 2, 'count': 1, 'name': 'demo', 'level': 'ERROR'}
         for lang, phrase in [('en', 'reason is unknown'), ('pl', 'przyczyna jest nieznana')]:
