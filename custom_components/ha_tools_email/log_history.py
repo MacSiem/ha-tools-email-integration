@@ -20,9 +20,11 @@ from homeassistant.helpers.event import async_track_time_interval
 from .log_text import MAX_MESSAGES, fingerprint, short_message
 from .storage import _ConfirmedStore
 
+DATA_MEMORY = 'ha_tools_email_log_memory'
 RETENTION = timedelta(days=33)  # >= 31 calendar days including DST
 MAX_PENDING = 4096
 MAX_GROUPS_PER_HOUR = 128
+MAX_WITHOUT_TEXT = 4 * MAX_MESSAGES  # fingerprints only
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -49,6 +51,16 @@ def _usable(raw):
                 for hour, groups in raw['hours'].items()))
 
 
+class LogMemory:
+    """Texts of this Home Assistant run; kept across reloads of the integration, never saved."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.messages = OrderedDict()
+        self.without = OrderedDict()  # fingerprint -> 'limit' or 'empty'
+        self.started = None
+        self.forgot = False  # ``without`` itself has reached its limit
+
+
 class _Capture(logging.Handler):
     def __init__(self, owner, source):
         super().__init__(logging.WARNING)
@@ -71,13 +83,11 @@ class LogHistory:
         self.hass = hass
         self.store = _ConfirmedStore(hass, 1, 'ha_tools_email.log_history', keep_damaged=True)
         self.data = {'schema': 1, 'hours': {}, 'coverage': []}
-        self._lock = threading.Lock()
+        self._memory = hass.data.setdefault(DATA_MEMORY, LogMemory())
+        self._lock = self._memory.lock
         self._io_lock = asyncio.Lock()
         self._stop_lock = asyncio.Lock()
         self._pending = []
-        self._messages = OrderedDict()
-        self._started = None
-        self._dropped = False
         self._lost = None
         self._since = None
         self._handler = None
@@ -114,7 +124,9 @@ class LogHistory:
             return
         self._handler = _Capture(self, source)
         logging.root.addHandler(self._handler)
-        self._since = self._started = datetime.now(timezone.utc).timestamp()
+        self._since = datetime.now(timezone.utc).timestamp()
+        if self._memory.started is None:
+            self._memory.started = self._since
         # Store defers or rejects writes in STOP, then writes are allowed in
         # FINAL_WRITE. Core awaits async event listeners before closing storage.
         self._unsub_shutdown = self.hass.bus.async_listen_once(
@@ -141,12 +153,18 @@ class LogHistory:
         # Private values are hidden before the text is kept, in memory only.
         key, message = fingerprint(entry), short_message(entry)
         with self._lock:
+            memory = self._memory
             if message:
-                self._messages[key] = message
-                self._messages.move_to_end(key)
-                if len(self._messages) > MAX_MESSAGES:
-                    self._messages.popitem(last=False)
-                    self._dropped = True
+                memory.without.pop(key, None)
+                memory.messages[key] = message
+                memory.messages.move_to_end(key)
+                if len(memory.messages) > MAX_MESSAGES:
+                    memory.without[memory.messages.popitem(last=False)[0]] = 'limit'
+            elif key not in memory.messages:
+                memory.without[key] = 'empty'
+            while len(memory.without) > MAX_WITHOUT_TEXT:
+                memory.without.popitem(last=False)
+                memory.forgot = True
             if len(self._pending) >= MAX_PENDING:
                 self._lost = self._lost or float(entry['timestamp'])
                 return
@@ -162,12 +180,18 @@ class LogHistory:
     def messages(self):
         """Latest text of each problem seen since Home Assistant started."""
         with self._lock:
-            return dict(self._messages)
+            return dict(self._memory.messages)
 
-    def dropped_since(self):
-        """Start of this capture if the limit has pushed a text out of memory, else None."""
+    def missing_text(self, problem, last_seen):
+        """Why a saved problem has no text: 'restart', 'limit' or 'empty'."""
         with self._lock:
-            return self._started if self._dropped else None
+            memory = self._memory
+            reason = memory.without.get(problem)
+            if reason:
+                return reason
+            if memory.forgot and last_seen >= memory.started:
+                return 'limit'
+            return 'restart'
 
     def lost(self, stamp):
         with self._lock:

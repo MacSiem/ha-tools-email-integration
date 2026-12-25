@@ -24,7 +24,12 @@
 - Polish texts use the menu names of Home Assistant.
 - The minimum version is now Home Assistant 2025.1. This is the oldest version on which 2.5.1 was tested; older versions stay on 2.5.0.
 - Log Digest lists the same problem once instead of once for every hour, with its real text, count and first and last time. The most severe problems come first, then the most frequent. “Unique problems” counts them the same way.
-- The log text in the report is shortened and passwords, tokens, keys, email addresses and values in links are now hidden, as IP addresses were before. The text is not saved: for a problem that has not come back since Home Assistant restarted, the report says that the text is not available. Only the texts of the last 2048 different problems are kept, and the report says when one was not. The saved history has the same format as in 2.5.0.
+- The log text in the report is shortened, and more private values are hidden than before, when the integration recognises them: passwords, PINs and codes, tokens and keys (also inside links and paths), email addresses, user and login names, account folder names in file paths, IP and hardware (MAC) addresses, host and domain names, Wi-Fi network names, map coordinates and phone numbers. It cannot recognise everything, so choose the recipients with care.
+- The text is not saved. It stays available after the integration is reloaded; after a restart of Home Assistant, the report says that the text is not available for a problem that has not come back. Only the texts of the last 2048 different log entries are kept, and the report says when one was not. The saved history has the same format as in 2.5.0.
+- Only the first 4096 characters of a very long log message are read for that text, so logging it does not hold up Home Assistant.
+- A sending error says that the message may have been sent only when the connection failed after the message had started to be handed over.
+- In **Configure**, a refused test recipient is marked next to the address that was used.
+- Fixed a possible crash while Home Assistant stops: the energy data is no longer read from the Recorder at that moment.
 - The images in the README show the current reports.
 
 ## 2.5.0 (2026-12-06)

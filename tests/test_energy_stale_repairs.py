@@ -43,6 +43,15 @@ class RepairsTest(unittest.IsolatedAsyncioTestCase):
                  'homeassistant.components.recorder':recorder, 'homeassistant.components.recorder.statistics':stat}
         return coordinator, issues, data, config, modules
 
+    async def test_nothing_is_read_while_home_assistant_stops(self):
+        c, issues, data, config, modules = self.fixture()
+        read = []
+        modules['homeassistant.components.recorder.statistics'].get_last_statistics = lambda *args: read.append(1) or {}
+        c.hass.is_stopping = True
+        with patch.dict(sys.modules, modules):
+            await repairs.async_publish_stale_sources(c)
+        self.assertEqual([], read)
+
     async def test_stale_status_is_independent_of_issue_registry(self):
         c, issues, data, config, modules = self.fixture()
         now = datetime.now(timezone.utc)

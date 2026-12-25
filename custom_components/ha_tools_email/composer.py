@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from html import escape
 from math import fsum, isfinite
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
@@ -659,7 +659,7 @@ async def async_build_log_digest_payload(
     if history is not None:
         entries, coverage = await history.async_query(window_start or since, window_end or now)
         entries = group_history_problems(entries, history_messages(history, retained_entries),
-                                         presentation['language'], history.dropped_since())
+                                         presentation['language'], getattr(history, 'missing_text', None))
     payload = build_log_digest_payload(
         entries,
         cadence=cadence,
@@ -1366,19 +1366,22 @@ def history_messages(history: Any, retained: Iterable[dict[str, Any]]) -> dict[s
 
 
 def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, str],
-                           language: str = "en", dropped_since: float | None = None) -> list[dict[str, Any]]:
+                           language: str = "en",
+                           missing_text: Callable[[str, float], str] | None = None) -> list[dict[str, Any]]:
     """Join the hourly rows of one problem: total count, first and last occurrence.
 
     A changing traceback gives the same message several fingerprints; rows with the
-    same level, source and text are one problem too. A problem last seen after
-    ``dropped_since`` has no text because of the memory limit, not a restart.
+    same level, source and text are one problem too. ``missing_text`` says why a
+    problem has no text: a restart (the default), the memory limit or an empty entry.
     """
     pl = language == "pl"
     restarted = ("Brak treści: Home Assistant został od tego czasu uruchomiony ponownie." if pl else
                  "Text not available: Home Assistant has restarted since.")
-    dropped = (f"Brak treści: od uruchomienia Home Assistanta było ponad {MAX_MESSAGES} różnych problemów "
-               "i tej treści nie zachowano." if pl else
-               f"Text not kept: more than {MAX_MESSAGES} different problems since Home Assistant started.")
+    dropped = (f"Brak treści: od uruchomienia Home Assistanta było ponad {MAX_MESSAGES} różnych wpisów "
+               "w dzienniku i tej treści nie zachowano." if pl else
+               f"Text not kept: more than {MAX_MESSAGES} different log entries since Home Assistant started.")
+    empty = ("Brak treści: wpis w dzienniku był pusty." if pl else
+             "Text not available: the log entry had no message.")
     groups: dict[Any, dict[str, Any]] = {}
     for row in rows:
         problem = str(row["id"]).split(":", 1)[-1]
@@ -1394,8 +1397,12 @@ def group_history_problems(rows: Iterable[dict[str, Any]], messages: dict[str, s
         group["timestamp"] = max(group["timestamp"], row["timestamp"])
     for group in groups.values():
         if not group["message"][0]:
-            after_start = dropped_since is not None and group["timestamp"] >= dropped_since
-            group["message"] = [dropped if after_start else restarted]
+            problem = group["_problem"]
+            reason = (missing_text(problem, group["timestamp"]) if missing_text else
+                      "empty" if messages.get(problem) == "" else "restart")
+            if reason == "restart" and messages.get(problem) == "":
+                reason = "empty"  # still in the current HA log, without a message
+            group["message"] = [{"limit": dropped, "empty": empty}.get(reason, restarted)]
     return list(groups.values())
 
 

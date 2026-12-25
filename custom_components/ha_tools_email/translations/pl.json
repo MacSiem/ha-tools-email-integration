@@ -49,12 +49,13 @@
       "address_characters": "Adres zawiera znaki niedozwolone w adresie e-mail.",
       "recipients_refused": "Serwer SMTP odrzucił wszystkich odbiorców testowego e-maila.",
       "partly_accepted": "Serwer przyjął testowy e-mail tylko dla części odbiorców. Popraw odrzucone adresy; kolejny test trafi ponownie do wszystkich.",
+      "not_sent": "Nie udało się przekazać testowego e-maila do serwera SMTP. Nie został wysłany.",
       "outcome_unknown": "Połączenie zostało przerwane podczas wysyłania testowego e-maila. Wiadomość mogła zostać wysłana; sprawdź skrzynkę przed kolejnym testem.",
       "message_refused": "Serwer SMTP odrzucił testowy e-mail. Sprawdź adres nadawcy.",
       "secret_unavailable": "Nie udało się odczytać hasła z secrets.yaml. Sprawdź ten plik."
     },
     "abort": {
-      "not_loaded": "HA Tools Email nie jest załadowany. Przeładuj integrację i spróbuj ponownie."
+      "not_loaded": "Integracja HA Tools Email nie jest załadowana. Przeładuj integrację i spróbuj ponownie."
     }
   },
   "selector": {
@@ -397,6 +398,9 @@
     },
     "smtp_not_connected": {
       "message": "Nie udało się połączyć z serwerem poczty. Wiadomość nie została wysłana."
+    },
+    "smtp_not_sent": {
+      "message": "Wysyłka przerwała się, zanim wiadomość trafiła do serwera poczty. Wiadomość nie została wysłana."
     },
     "smtp_outcome_unknown": {
       "message": "Połączenie zostało przerwane podczas wysyłania. Wiadomość mogła zostać wysłana; sprawdź skrzynkę przed ponowną wysyłką."

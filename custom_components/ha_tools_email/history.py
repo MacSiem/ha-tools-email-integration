@@ -176,11 +176,14 @@ class PartialSMTPAcceptance(ValueError):
 
 # Where a marked failure happened decides whether a message can have left.
 _MARKED_OUTCOMES = {'smtp_tls_failed': 'tls_failed', 'smtp_outcome_unknown': 'transport_outcome_unknown',
-                    'smtp_not_connected': 'send_failed', 'smtp_login_not_offered': 'send_failed'}
+                    'smtp_not_connected': 'send_failed', 'smtp_login_not_offered': 'send_failed',
+                    'smtp_not_sent': 'send_failed'}
 
 
 def failure_outcome(error: BaseException, *, prepared: bool) -> str:
     if not prepared:
+        if isinstance(error, OSError) and not hasattr(error, 'smtp_key'):
+            error.smtp_key = 'smtp_not_sent'  # a file or connection error before any sending
         return 'preparation_failed'
     marked = _MARKED_OUTCOMES.get(getattr(error, 'smtp_key', None))
     if marked is not None:

@@ -35,12 +35,14 @@ def make_certificate(folder):
 
 
 class SmtpStub:
-    """Threaded server. ``drop_after_data`` reads the whole message and closes without a reply."""
+    """Threaded server. ``drop_after_data`` reads the whole message and closes without a reply;
+    ``drop_at_recipient`` closes before DATA."""
 
     def __init__(self, *, certificate=None, implicit_tls=False, login=None, refuse=(),
-                 drop_after_data=False, silent=False, delay=0.0):
+                 drop_after_data=False, drop_at_recipient=False, silent=False, delay=0.0):
         self.login, self.refuse = login, set(refuse)
         self.drop_after_data, self.silent, self.delay = drop_after_data, silent, delay
+        self.drop_at_recipient = drop_at_recipient
         self.implicit_tls = implicit_tls
         self.context = None
         if certificate is not None:
@@ -119,6 +121,8 @@ class SmtpStub:
                 sender, recipients = command, []
                 say("250 ok")
             elif verb == "RCPT":
+                if self.drop_at_recipient:
+                    return
                 address = command[command.index("<") + 1:command.index(">")]
                 if address in self.refuse:
                     say(f"550 no such user {address}")

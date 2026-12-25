@@ -128,12 +128,16 @@ def _send_email(hass: HomeAssistant, cfg: dict, to: str, subject: str, body: str
         raise error
 
     # Date in Home Assistant's time zone and a unique Message-ID on the sender's domain.
-    msg = build_message(sender, recipients, subject, body, html, now=dt_util.now(), text=_mail_text)
+    try:
+        msg = build_message(sender, recipients, subject, body, html, now=dt_util.now(), text=_mail_text)
+        context = client_context()
+    except OSError as error:  # a file error here: nothing has left
+        raise smtp_failure(error, "smtp_not_sent")
 
     # Connect and send
     _LOGGER.debug("Connecting to configured SMTP server (encryption=%s)", encryption)
 
-    smtp = open_smtp_connection(server, port, encryption, client_context())
+    smtp = open_smtp_connection(server, port, encryption, context)
 
     try:
         refused = deliver(smtp, username, password, sender, recipients, msg.as_string())

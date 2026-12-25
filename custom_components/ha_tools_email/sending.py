@@ -26,6 +26,7 @@ MESSAGES = {
     "smtp_partly_accepted": "The mail server accepted the message for some recipients only. Sending again would repeat it for them.",
     "smtp_tls_failed": "A secure connection to the mail server could not be made. Check the port, encryption and certificate. The message was not sent.",
     "smtp_not_connected": "Could not connect to the mail server. The message was not sent.",
+    "smtp_not_sent": "Sending failed before the message was handed to the mail server. The message was not sent.",
     "smtp_outcome_unknown": "The connection was lost while sending. The message may have been sent; check the inbox before sending again.",
     "smtp_refused": "The mail server refused the message.",
     "attempt_unavailable": "The report was not sent. Check the report status.",
@@ -47,6 +48,7 @@ def failure_key(error: BaseException) -> str | None:
             isinstance(error, smtplib.SMTPException) and not isinstance(error, smtplib.SMTPServerDisconnected)):
         return "smtp_refused"
     if isinstance(error, OSError):
+        # SMTP and preparation errors before DATA are marked where they happen.
         return "smtp_outcome_unknown"
     return None
 

@@ -49,6 +49,7 @@
       "address_characters": "The address contains characters that cannot be used in an email address.",
       "recipients_refused": "The SMTP server refused every recipient of the test email.",
       "partly_accepted": "The test email was accepted for some recipients only. Correct the refused addresses; another test is sent to all of them again.",
+      "not_sent": "The test email could not be handed to the SMTP server. It was not sent.",
       "outcome_unknown": "The connection was lost while sending the test email. It may have been sent; check the inbox before testing again.",
       "message_refused": "The SMTP server refused the test email. Check the sender address.",
       "secret_unavailable": "The password could not be read from secrets.yaml. Check the file."
@@ -397,6 +398,9 @@
     },
     "smtp_not_connected": {
       "message": "Could not connect to the mail server. The message was not sent."
+    },
+    "smtp_not_sent": {
+      "message": "Sending failed before the message was handed to the mail server. The message was not sent."
     },
     "smtp_outcome_unknown": {
       "message": "The connection was lost while sending. The message may have been sent; check the inbox before sending again."

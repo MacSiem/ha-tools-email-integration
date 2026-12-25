@@ -107,12 +107,20 @@ def deliver(smtp, username: str, password: str, sender: str, recipients: list[st
             offered = not isinstance(error, smtplib.SMTPException) or isinstance(
                 error, smtplib.SMTPServerDisconnected)
             raise smtp_failure(error, "smtp_not_connected" if offered else "smtp_login_not_offered")
+    # Only from DATA on can the server have the message. sendmail calls smtp.data().
+    data = getattr(smtp, "data", None)
+    started = [data is None]  # unknown client: assume the worst
+    if data is not None:
+        def begin(content):
+            started[0] = True
+            return data(content)
+        smtp.data = begin
     try:
         return smtp.sendmail(sender_address(sender), recipients, message)
     except OSError as error:
         # An answer from the server is a refusal; a lost connection is not an answer.
         if not isinstance(error, smtplib.SMTPException) or isinstance(error, smtplib.SMTPServerDisconnected):
-            smtp_failure(error, "smtp_outcome_unknown")
+            smtp_failure(error, "smtp_outcome_unknown" if started[0] else "smtp_not_sent")
         raise
 
 

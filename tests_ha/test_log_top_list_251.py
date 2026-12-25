@@ -12,7 +12,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.ha_tools_email import websocket_api as ws
 from custom_components.ha_tools_email.composer import _presentation, async_build_log_digest_payload
 from custom_components.ha_tools_email.const import DOMAIN
-from custom_components.ha_tools_email.log_history import LogHistory
+from custom_components.ha_tools_email.log_history import DATA_MEMORY, LogHistory
 from tests_ha.test_ha_runtime import _setup
 
 pytestmark = pytest.mark.asyncio
@@ -186,15 +186,16 @@ async def test_text_returns_after_restart_when_the_problem_is_in_the_current_log
 
 @pytest.mark.parametrize(('language', 'restarted', 'dropped'), [
     ('en', 'Text not available: Home Assistant has restarted since.',
-     'Text not kept: more than 2048 different problems since Home Assistant started.'),
+     'Text not kept: more than 2048 different log entries since Home Assistant started.'),
     ('pl', 'Brak treści: Home Assistant został od tego czasu uruchomiony ponownie.',
-     'Brak treści: od uruchomienia Home Assistanta było ponad 2048 różnych problemów i tej treści nie zachowano.')])
+     'Brak treści: od uruchomienia Home Assistanta było ponad 2048 różnych wpisów w dzienniku i tej treści nie zachowano.')])
 async def test_text_pushed_out_by_the_limit_is_not_blamed_on_a_restart(hass, ready, freezer, language,
                                                                        restarted, dropped):
     history, storage = ready
     freezer.move_to(DAY + timedelta(hours=1))
     _log(logging.ERROR, 'Before the restart', 'fixture.before')
     await history.async_stop()
+    hass.data.pop(DATA_MEMORY)  # a restart of Home Assistant forgets the texts
     freezer.move_to(DAY + timedelta(hours=2))
     history = LogHistory(hass)
     await history.async_start()

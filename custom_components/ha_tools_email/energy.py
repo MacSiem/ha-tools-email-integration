@@ -239,6 +239,8 @@ class EnergySnapshotCoordinator:
         self._pricing_pending = 0
         self._snapshot_pending = 0
         self._tick_running = False
+        self._ticks = set()  # running ticks; Core stop waits for their Recorder reads
+        self._stop_unsub = None
         self._measurement = None
         self._measurement_key = None
         self._measurement_at = None
@@ -326,15 +328,33 @@ class EnergySnapshotCoordinator:
         if self._stopped or self._unsub is not None:
             return
         from homeassistant.helpers.event import async_track_time_interval
+        listen = getattr(getattr(self.hass, 'bus', None), 'async_listen_once', None)
+        if listen is not None and self._stop_unsub is None:
+            self._stop_unsub = listen('homeassistant_stop', self._async_ha_stop)
         await self._async_tick(None)
         if self._stopped:
             return
         self._unsub = async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=30))
         self._schedule_boundary(datetime.now(timezone.utc))
 
+    async def _async_ha_stop(self, _event):
+        """Recorder closes its connection at final write: no read may still be running."""
+        self._stop_unsub = None
+        if self._ticks:
+            await asyncio.wait(list(self._ticks))
+
     async def _async_tick(self, now):
-        if self._tick_running or self._stopped:
+        if self._tick_running or self._stopped or getattr(self.hass, 'is_stopping', False) is True:
             return
+        done = asyncio.get_running_loop().create_future()
+        self._ticks.add(done)
+        try:
+            await self._async_run_tick()
+        finally:
+            self._ticks.discard(done)
+            done.set_result(None)
+
+    async def _async_run_tick(self):
         self._tick_running = True
         result = None
         try:
@@ -427,6 +447,9 @@ class EnergySnapshotCoordinator:
         if self._boundary_unsub:
             self._boundary_unsub()
             self._boundary_unsub = None
+        if self._stop_unsub:
+            self._stop_unsub()
+            self._stop_unsub = None
         self._listeners.clear()
         self.data = None
         self._measurement = None

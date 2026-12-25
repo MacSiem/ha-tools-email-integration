@@ -31,6 +31,7 @@ _TEST_ERRORS = {
     "smtp_recipients_refused": ("default_recipient", "recipients_refused"),
     "smtp_partly_accepted": ("default_recipient", "partly_accepted"),
     "smtp_secret_unavailable": ("base", "secret_unavailable"),
+    "smtp_not_sent": ("base", "not_sent"),
     "smtp_not_configured": ("base", "invalid_config"),
     "smtp_no_recipient": ("base", "invalid_config"),
     "smtp_refused": ("base", "message_refused"),
@@ -142,6 +143,9 @@ class HAToolsEmailOptionsFlow(config_entries.OptionsFlow):
                     key = failure_key(err)
                     if key in _TEST_ERRORS:
                         field, code = _TEST_ERRORS[key]
+                        if field == "default_recipient" and not recipient:
+                            # The test went to the sender (or the login): mark what was used.
+                            field = "sender" if sender else "base"
                         if key == "smtp_address_characters" and not sender.isascii():
                             field = "sender"
                         errors[field] = code

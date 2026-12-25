@@ -19,6 +19,11 @@ def _owned(coordinator):
             and bucket.get('storage') is coordinator.storage)
 
 
+def _stopping(hass):
+    """Recorder closes its database while Home Assistant stops; a late read can crash it."""
+    return getattr(hass, 'is_stopping', False) is True
+
+
 def _stale_id(source_id):
     return STALE_PREFIX + hashlib.sha256(source_id.encode()).hexdigest()
 
@@ -49,7 +54,7 @@ def _last_reading(rows, source_id, duration, now):
 
 async def async_publish_stale_sources(coordinator):
     """Background only: inspect completed Recorder statistics, never report requests."""
-    if not _owned(coordinator) or coordinator.provider is not None:
+    if not _owned(coordinator) or coordinator.provider is not None or _stopping(coordinator.hass):
         return
     association = coordinator.hass.data[DOMAIN].get('energy_source_device')
     if association is None or not association._running or association._manager is None:
@@ -65,10 +70,15 @@ async def async_publish_stale_sources(coordinator):
         from homeassistant.components.recorder import get_instance
         recorder = get_instance(coordinator.hass)
         def read():
-            return {sid: (get_last_statistics(coordinator.hass, 1, sid, False, {'sum'}),
-                          get_last_short_term_statistics(coordinator.hass, 1, sid, False, {'sum'})) for sid in ids}
+            rows = {}
+            for sid in ids:
+                if _stopping(coordinator.hass):
+                    break
+                rows[sid] = (get_last_statistics(coordinator.hass, 1, sid, False, {'sum'}),
+                             get_last_short_term_statistics(coordinator.hass, 1, sid, False, {'sum'}))
+            return rows
         data = await recorder.async_add_executor_job(read)
-        if (not _owned(coordinator) or association is not coordinator.hass.data[DOMAIN].get('energy_source_device')
+        if (_stopping(coordinator.hass) or not _owned(coordinator) or association is not coordinator.hass.data[DOMAIN].get('energy_source_device')
                 or not association._running or capture_energy_configuration(association._manager.data or {})['source_signature'] != signature):
             return
         now = datetime.now(timezone.utc)
