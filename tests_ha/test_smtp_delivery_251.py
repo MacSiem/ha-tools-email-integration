@@ -348,7 +348,8 @@ async def test_restart_between_saving_the_period_and_sending_never_sends_it_twic
         with patch("custom_components.ha_tools_email.scheduler.async_send_schedule", side_effect=asyncio.CancelledError):
             freezer.move_to("2026-12-23T06:30:00+00:00")
             async_fire_time_changed(hass)
-            await hass.async_block_till_done()
+            # Time trackers dispatch their actions as background tasks in HA.
+            await hass.async_block_till_done(wait_background_tasks=True)
         assert await storage.async_get_last_fired("a")
         assert await hass.config_entries.async_unload(entry.entry_id)
         hass.data[DOMAIN].pop("schedule_consumed_periods", None)
