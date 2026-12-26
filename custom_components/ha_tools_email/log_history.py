@@ -189,7 +189,9 @@ class LogHistory:
             reason = memory.without.get(problem)
             if reason:
                 return reason
-            if memory.forgot and last_seen >= memory.started:
+            # Wall-clock timestamps can move backwards. Once reasons have
+            # been forgotten, even an older timestamp cannot prove a restart.
+            if memory.forgot:
                 return 'unknown'
             return 'restart'
 

@@ -11,7 +11,7 @@ from typing import Any
 HIDDEN = '***'
 STORED_LIMIT = 300  # below the limit of excerpt(), so a kept text is not cut twice
 MAX_INPUT = 4096  # masking runs in the logging thread, often the event loop
-MAX_MESSAGES = 2048  # shortened texts kept in memory only, about 1 MB at most
+MAX_MESSAGES = 2048  # shortened texts kept in memory only; byte size varies
 
 _IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)")
 _IPV6 = re.compile(r"(?<![\w:.])([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?::\d{1,3}(?:\.\d{1,3}){3})?)(%[\w-]+)?(?![\w:]|\.\d)")
